@@ -15,13 +15,20 @@ class RedisClient(Protocol):
 
 
 class ImageCache:
-    def __init__(self, redis: RedisClient, ttl_seconds: int, negative_ttl_seconds: int = 0):
+    def __init__(
+        self,
+        redis: RedisClient,
+        ttl_seconds: int,
+        negative_ttl_seconds: int = 0,
+        namespace: str = "image:v1",
+    ):
         self.redis = redis
         self.ttl_seconds = ttl_seconds
         self.negative_ttl_seconds = negative_ttl_seconds
+        self.namespace = namespace
 
     async def get(self, query: str) -> CachedImage | None:
-        raw = await self.redis.get(cache_key(query))
+        raw = await self.redis.get(cache_key(query, self.namespace))
         if raw is None:
             return None
         try:
@@ -39,5 +46,5 @@ class ImageCache:
             **result.model_dump(),
         )
         await self.redis.set(
-            cache_key(query), value.model_dump_json(), ex=self.ttl_seconds
+            cache_key(query, self.namespace), value.model_dump_json(), ex=self.ttl_seconds
         )

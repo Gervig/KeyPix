@@ -26,9 +26,11 @@ class FakeRedis:
 
 class CountingProvider:
     calls = 0
+    queries = []
 
     async def search_images(self, query):
         self.calls += 1
+        self.queries.append(query)
         return ImageResult(image_url="https://example.com/image.jpg", title=query)
 
 
@@ -84,6 +86,10 @@ def test_provider_selection():
     assert isinstance(make_provider(Settings(image_provider="icrawler_bing")), ICrawlerProvider)
 
 
+def test_default_provider_is_ddgs():
+    assert isinstance(make_provider(Settings()), DDGSProvider)
+
+
 def test_comparison_provider_failure_is_isolated(monkeypatch):
     class FakeDDGS:
         def __init__(self, *args):
@@ -128,5 +134,57 @@ def test_batch_lookup_returns_cached_shape():
             json={"queries": ["orange cat", "orange cat"]},
         )
         assert response.status_code == 200
-        assert response.json()["orange cat"]["image_url"]
+        assert response.json()["results"]["orange cat"]["image_url"]
         assert application.state.provider.calls == 1
+
+
+def test_batch_lookup_allows_cors_preflight():
+    with TestClient(build_app()) as client:
+        response = client.options(
+            "/api/v1/images",
+            headers={
+                "Origin": "http://localhost:5173",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-methods"] == "GET, POST"
+
+
+def test_batch_lookup_accepts_full_board_plus_todos():
+    application = build_app()
+    queries = [f"cell {index}" for index in range(412)]
+    with TestClient(application) as client:
+        response = client.post("/api/v1/images", json={"queries": queries})
+    assert response.status_code == 200
+    assert len(response.json()["results"]) == 412
+
+
+def test_batch_lookup_searches_without_parenthetical_suffix():
+    application = build_app()
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/images",
+            json={"queries": ["Kitagawa Marin (Dress-up Darling)"]},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["results"]["Kitagawa Marin (Dress-up Darling)"]["title"] == "Kitagawa Marin"
+    assert application.state.provider.queries[-1] == "Kitagawa Marin"
+
+
+def test_batch_lookup_preserves_thumbnail_url():
+    class ThumbnailProvider:
+        async def search_images(self, query):
+            return ImageResult(
+                image_url="https://example.com/original.jpg",
+                thumbnail_url="https://example.com/thumb.jpg",
+            )
+
+    with TestClient(
+        create_app(redis_client=FakeRedis(), provider=ThumbnailProvider())
+    ) as client:
+        response = client.post("/api/v1/images", json={"queries": ["character"]})
+    assert response.status_code == 200
+    assert response.json()["results"]["character"]["thumbnail_url"] == "https://example.com/thumb.jpg"

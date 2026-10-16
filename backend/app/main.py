@@ -13,10 +13,17 @@ from fastapi.staticfiles import StaticFiles
 from .cache import ImageCache
 from .config import Settings, get_settings
 from .board import load_board
-from .models import BoardResponse, ImageBatchRequest, ImageResponse, ProviderComparison
+from .models import (
+    BoardResponse,
+    ImageBatchRequest,
+    ImageBatchResponse,
+    ImageResponse,
+    ProviderComparison,
+)
 from .providers import MockImageProvider, ProviderError
 from .providers.ddgs_provider import DDGSProvider
 from .providers.icrawler_provider import ICrawlerProvider
+from .query import image_query
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -49,7 +56,10 @@ def create_app(
         client = redis_client or redis.from_url(settings.redis_url, decode_responses=True)
         app.state.redis = client
         app.state.cache = ImageCache(
-            client, settings.cache_ttl_seconds, settings.negative_cache_ttl_seconds
+            client,
+            settings.cache_ttl_seconds,
+            settings.negative_cache_ttl_seconds,
+            namespace=f"image:v2:{settings.image_provider.casefold()}",
         )
         app.state.provider = provider or make_provider(settings)
         yield
@@ -65,7 +75,7 @@ def create_app(
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
-        allow_methods=["GET"],
+        allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
 
@@ -109,11 +119,16 @@ def create_app(
             logger.exception("Could not cache successful image result")
         return ImageResponse(query=normalized, cached=False, **result.model_dump())
 
-    @application.post("/api/v1/images")
+    @application.post("/api/v1/images", response_model=ImageBatchResponse)
     async def image_batch(request: ImageBatchRequest, app_request: Request):
         provider = app_request.app.state.provider
         semaphore = asyncio.Semaphore(8)
-        unique_queries = list(dict.fromkeys(query.strip() for query in request.queries if query.strip()))
+        query_map = {
+            query: image_query(query)
+            for query in request.queries
+            if query.strip() and image_query(query)
+        }
+        unique_queries = list(dict.fromkeys(query_map.values()))
 
         async def lookup(query: str):
             async with semaphore:
@@ -137,7 +152,14 @@ def create_app(
                 return query, ImageResponse(query=query, cached=False, **result.model_dump())
 
         results = await asyncio.gather(*(lookup(query) for query in unique_queries))
-        return {query: result for query, result in results}
+        result_map = dict(results)
+        return ImageBatchResponse(
+            provider=settings.image_provider.casefold(),
+            results={
+                original: result_map.get(search_query)
+                for original, search_query in query_map.items()
+            },
+        )
 
     @application.get("/api/v1/board", response_model=BoardResponse)
     async def board():

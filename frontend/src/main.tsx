@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-type ImageResult = { image_url: string; title?: string };
+type ImageResult = { image_url: string; thumbnail_url?: string; title?: string };
 type BoardData = { grid: string[][]; todos: string[] };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 type Comparison = { provider: string; results: Result[]; error?: string };
@@ -19,7 +19,7 @@ function App() {
 function Board() {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
-  const [randomCount, setRandomCount] = useState(8);
+  const [randomCount, setRandomCount] = useState(12);
   const [selected, setSelected] = useState<number[]>([]);
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
   const [newTodo, setNewTodo] = useState("");
@@ -36,7 +36,7 @@ function Board() {
     if (!board) return;
     const queries = [...board.grid.flat(), ...todos].filter(Boolean);
     fetch(`${API}/api/v1/images`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) })
-      .then((response) => response.json()).then(setImages).finally(() => setLoading(false));
+      .then((response) => response.json()).then((body) => setImages(body.results || {})).finally(() => setLoading(false));
   }, [board, todos.length]);
 
   function choose(count: number, total: number) {
@@ -95,7 +95,7 @@ function DiamondGrid({ rows, images, highlighted }: { rows: string[][]; images: 
 }
 
 function Cell({ name, image, selected }: { name: string; image?: ImageResult | null; selected: boolean }) {
-  return <div className={`cell ${selected ? "selected" : ""}`} title={name}>{image?.image_url && <img src={image.image_url} alt="" loading="lazy" />}<span>{name}</span>{selected && <b>★</b>}</div>;
+  return <div className={`cell ${selected ? "selected" : ""}`} title={name}>{(image?.thumbnail_url || image?.image_url) && <img src={image.thumbnail_url || image.image_url} alt="" loading="lazy" />}<span>{name}</span>{selected && <b>★</b>}</div>;
 }
 
 function Comparison() {

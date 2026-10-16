@@ -65,6 +65,7 @@ class DDGSProvider:
             return None
         return ImageResult(
             image_url=result.image_url,
+            thumbnail_url=result.thumbnail_url,
             source_url=result.source_url,
             title=result.title,
             width=result.width,

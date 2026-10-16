@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     icrawler_result_count: int = Field(default=10, ge=1, le=100)
     icrawler_data_dir: str = "data/comparison"
     icrawler_timeout_seconds: float = Field(default=60, gt=0)
+    board_file: str = "docs/diamond_tier_list.xlsx"
     provider_timeout_seconds: float = Field(default=8, gt=0)
     cors_origins: str = "http://localhost:5173"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

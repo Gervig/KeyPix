@@ -38,5 +38,14 @@ class ProviderComparison(BaseModel):
     error: str | None = None
 
 
+class ImageBatchRequest(BaseModel):
+    queries: list[str] = Field(min_length=1, max_length=400)
+
+
+class BoardResponse(BaseModel):
+    grid: list[list[str]]
+    todos: list[str]
+
+
 def cache_timestamp() -> datetime:
     return datetime.now(timezone.utc)

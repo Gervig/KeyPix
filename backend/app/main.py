@@ -1,7 +1,9 @@
 import logging
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree as ET
 
 import redis.asyncio as redis
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -10,7 +12,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .cache import ImageCache
 from .config import Settings, get_settings
-from .models import ImageResponse, ProviderComparison
+from .board import load_board
+from .models import BoardResponse, ImageBatchRequest, ImageResponse, ProviderComparison
 from .providers import MockImageProvider, ProviderError
 from .providers.ddgs_provider import DDGSProvider
 from .providers.icrawler_provider import ICrawlerProvider
@@ -39,6 +42,7 @@ def create_app(
     settings = settings or get_settings()
     comparison_root = Path(settings.icrawler_data_dir).resolve()
     comparison_root.mkdir(parents=True, exist_ok=True)
+    board_path = (Path(__file__).resolve().parents[2] / settings.board_file).resolve()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -105,6 +109,45 @@ def create_app(
             logger.exception("Could not cache successful image result")
         return ImageResponse(query=normalized, cached=False, **result.model_dump())
 
+    @application.post("/api/v1/images")
+    async def image_batch(request: ImageBatchRequest, app_request: Request):
+        provider = app_request.app.state.provider
+        semaphore = asyncio.Semaphore(8)
+        unique_queries = list(dict.fromkeys(query.strip() for query in request.queries if query.strip()))
+
+        async def lookup(query: str):
+            async with semaphore:
+                cached = await app_request.app.state.cache.get(query)
+                if cached:
+                    return query, ImageResponse(
+                        query=query,
+                        cached=True,
+                        **cached.model_dump(exclude={"normalized_query", "cached_at"}),
+                    )
+                try:
+                    result = await provider.search_images(query)
+                except ProviderError:
+                    return query, None
+                if result is None:
+                    return query, None
+                try:
+                    await app_request.app.state.cache.put(query, result)
+                except Exception:
+                    logger.exception("Could not cache batch image result")
+                return query, ImageResponse(query=query, cached=False, **result.model_dump())
+
+        results = await asyncio.gather(*(lookup(query) for query in unique_queries))
+        return {query: result for query, result in results}
+
+    @application.get("/api/v1/board", response_model=BoardResponse)
+    async def board():
+        try:
+            grid, todos = load_board(board_path)
+        except (OSError, KeyError, ValueError, ET.ParseError) as exc:
+            logger.exception("Could not load board workbook: %s", exc)
+            raise HTTPException(status_code=500, detail="Board data is unavailable")
+        return BoardResponse(grid=grid, todos=todos)
+
     @application.get("/api/v1/compare", response_model=list[ProviderComparison])
     async def compare_images(
         request: Request,
@@ -140,8 +183,6 @@ def create_app(
                     error=str(exc)
                     or "Provider failed or was blocked by the upstream search service",
                 )
-
-        import asyncio
 
         comparisons = await asyncio.gather(
             run("ddgs", lambda: ddgs.search_comparison(query, limit)),

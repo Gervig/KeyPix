@@ -10,6 +10,36 @@ The comparison workflow intentionally does not use Redis. It is a local
 development tool for judging relevance and image quality. The normal
 `/api/v1/image` endpoint still uses the Redis-backed provider architecture.
 
+## Diamond board
+
+The **Grid board** page loads the 20 × 20 matrix from
+`docs/diamond_tier_list.xlsx`. The source workbook's bottom-right cell, `T20`,
+is placed at the top corner of the rotated square. Each cell displays its
+label and, when the configured image provider returns one, a cached image
+background.
+
+Use **Random cells** and **Roll selection** to choose a unique set of cells
+without replacement. The TODO section starts with the workbook's entries from
+row 30 and grows as you add items. New TODOs are stored in browser local
+storage, and its grid automatically grows to the smallest square that fits
+all entries. TODO random selection is independent from the main board.
+
+The backend batch endpoint is:
+
+```powershell
+curl -X POST http://localhost:8000/api/v1/images `
+  -H "Content-Type: application/json" `
+  -d '{"queries":["orange cat","Malenia"]}'
+```
+
+It deduplicates queries, checks Redis first, and performs uncached provider
+lookups concurrently with a bounded eight-request semaphore. This prevents
+the board from making hundreds of sequential requests while still storing
+successful results under the normal versioned cache keys. With
+`IMAGE_PROVIDER=mock`, it is fast and offline-friendly. With `IMAGE_PROVIDER=ddgs`,
+loading a full board can be slow or limited by upstream search restrictions;
+the UI still renders cells when individual image lookups fail.
+
 ## Setup
 
 Prerequisites:

@@ -107,3 +107,26 @@ def test_comparison_provider_failure_is_isolated(monkeypatch):
     groups = {group["provider"]: group for group in response.json()}
     assert groups["ddgs"]["results"]
     assert groups["icrawler_bing"]["results"]
+
+
+def test_board_endpoint_loads_workbook_shape():
+    with TestClient(build_app()) as client:
+        response = client.get("/api/v1/board")
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["grid"]) == 20
+    assert len(body["grid"][0]) == 20
+    assert body["grid"][19][19] == "Kitagawa Marin (Dress-up Darling)"
+    assert body["todos"]
+
+
+def test_batch_lookup_returns_cached_shape():
+    application = build_app()
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/images",
+            json={"queries": ["orange cat", "orange cat"]},
+        )
+        assert response.status_code == 200
+        assert response.json()["orange cat"]["image_url"]
+        assert application.state.provider.calls == 1

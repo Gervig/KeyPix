@@ -5,6 +5,7 @@ import pytest
 from app.models import ComparisonResult
 from app.providers.ddgs_provider import DDGSProvider, normalize_ddgs_result
 from app.providers.icrawler_provider import ICrawlerProvider
+from app.providers import ProviderError
 
 
 def test_ddgs_result_normalization_and_optional_metadata():
@@ -50,7 +51,7 @@ async def test_ddgs_empty_results_are_empty(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_icrawler_google_and_bing_use_separate_directories(tmp_path, monkeypatch):
+async def test_icrawler_bing_uses_its_own_directory(tmp_path, monkeypatch):
     def fake_crawl(self, engine, query, result_count):
         output = self.root_dir / engine / "query"
         output.mkdir(parents=True)
@@ -59,16 +60,21 @@ async def test_icrawler_google_and_bing_use_separate_directories(tmp_path, monke
 
     provider = ICrawlerProvider(Path(tmp_path))
     monkeypatch.setattr(provider, "_crawl", fake_crawl.__get__(provider))
-    google = await provider.search_comparison("google", "query")
     bing = await provider.search_comparison("bing", "query")
-    assert google[0].provider == "icrawler_google"
     assert bing[0].provider == "icrawler_bing"
+
+
+@pytest.mark.asyncio
+async def test_icrawler_rejects_unsupported_engine(tmp_path):
+    with pytest.raises(ValueError, match="only the bing"):
+        await ICrawlerProvider(Path(tmp_path)).search_comparison("other", "cats")
 
 
 @pytest.mark.asyncio
 async def test_icrawler_empty_output(tmp_path, monkeypatch):
     def empty_crawl(self, engine, query, result_count):
-        return []
+        raise ProviderError("no parseable image results")
 
     monkeypatch.setattr(ICrawlerProvider, "_crawl", empty_crawl)
-    assert await ICrawlerProvider(Path(tmp_path)).search_comparison("google", "cats") == []
+    with pytest.raises(ProviderError, match="no parseable image results"):
+        await ICrawlerProvider(Path(tmp_path)).search_comparison("bing", "cats")

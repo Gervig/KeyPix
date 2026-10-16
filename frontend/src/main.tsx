@@ -16,7 +16,6 @@ type Comparison = { provider: string; results: Result[]; error?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 const labels: Record<string, string> = {
   ddgs: "DDGS",
-  icrawler_google: "icrawler · Google",
   icrawler_bing: "icrawler · Bing",
 };
 
@@ -52,7 +51,7 @@ function App() {
       <section className="hero">
         <p className="eyebrow">PROVIDER COMPARISON</p>
         <h1>Find the best image<br /><em>for any idea.</em></h1>
-        <p className="intro">Run the same query through DDGS, Google Images, and Bing Images side by side.</p>
+        <p className="intro">Run the same query through DDGS and Bing Images side by side.</p>
         <form onSubmit={compare}>
           <input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={500} placeholder="Try “Elden Ring Malenia concept art”..." aria-label="Image search query" />
           <select value={limit} onChange={(event) => setLimit(Number(event.target.value))} aria-label="Result limit">

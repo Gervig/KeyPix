@@ -3,7 +3,7 @@ import logging
 import re
 from pathlib import Path
 
-from icrawler.builtin import BingImageCrawler, GoogleImageCrawler
+from icrawler.builtin import BingImageCrawler
 
 from ..models import ComparisonResult, ImageResult
 from ..providers import ProviderError
@@ -26,7 +26,9 @@ class ICrawlerProvider:
         provider_dir.mkdir(parents=True, exist_ok=True)
         query_dir = provider_dir / re.sub(r"[^a-zA-Z0-9_-]+", "_", query.strip())[:80]
         query_dir.mkdir(parents=True, exist_ok=True)
-        crawler_type = GoogleImageCrawler if engine == "google" else BingImageCrawler
+        if engine != "bing":
+            raise ValueError("only the Bing icrawler is supported")
+        crawler_type = BingImageCrawler
         try:
             crawler = crawler_type(storage={"root_dir": str(query_dir)})
             crawler.session.headers.update(
@@ -51,8 +53,8 @@ class ICrawlerProvider:
                 engine,
             )
             raise ProviderError(
-                f"icrawler {engine} returned no files; the upstream service may "
-                "have blocked or changed its response"
+                f"icrawler {engine} returned no files; the upstream service returned "
+                "no parseable image results"
             )
         return [
             ComparisonResult(
@@ -71,8 +73,8 @@ class ICrawlerProvider:
     async def search_comparison(
         self, engine: str, query: str, result_count: int | None = None
     ) -> list[ComparisonResult]:
-        if engine not in {"google", "bing"}:
-            raise ValueError("engine must be google or bing")
+        if engine != "bing":
+            raise ValueError("only the bing engine is supported")
         return await asyncio.wait_for(
             asyncio.to_thread(
                 self._crawl, engine, query, result_count or self.result_count

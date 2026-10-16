@@ -4,7 +4,6 @@ KeyPix is a small FastAPI, Redis, and React application for comparing image
 search approaches. It currently includes:
 
 - **DDGS**: returns remote image and thumbnail URLs plus search metadata.
-- **icrawler + Google Images**: downloads image files locally.
 - **icrawler + Bing Images**: downloads image files locally.
 
 The comparison workflow intentionally does not use Redis. It is a local
@@ -57,10 +56,9 @@ Open the Vite URL, normally `http://localhost:5173`. Enter a query such as:
 Elden Ring Malenia concept art
 ```
 
-The interface sends one request to `/api/v1/compare`. The backend starts DDGS,
-Google icrawler, and Bing icrawler concurrently. A failure or upstream block
-in one provider is reported in that provider's column without hiding the
-other columns.
+The interface sends one request to `/api/v1/compare`. The backend starts DDGS
+and Bing icrawler concurrently. A failure or upstream block in one provider is
+reported in that provider's column without hiding the other column.
 
 ## Comparison API
 
@@ -86,25 +84,13 @@ provider supplies them:
       }
     ],
     "error": null
-  },
-  {
-    "provider": "icrawler_google",
-    "results": [
-      {
-        "provider": "icrawler_google",
-        "title": "image",
-        "image_url": null,
-        "local_path": "/comparison-files/google/Elden_Ring_Malenia_concept_art/image.jpg"
-      }
-    ],
-    "error": null
   }
 ]
 ```
 
 DDGS results remain remote references: KeyPix never downloads them
 automatically. icrawler files are written under `backend/data/comparison` by
-default, with separate `google` and `bing` directories. They are displayed
+default, in a `bing` directory. They are displayed
 through the restricted `/comparison-files/...` static route; arbitrary
 filesystem paths are never accepted from the browser. Repeating a query uses
 the same query directory, so existing files are naturally reused or
@@ -124,7 +110,7 @@ Set `IMAGE_PROVIDER=ddgs` to use DDGS as the normal URL-returning provider.
 `IMAGE_PROVIDER=mock` is the deterministic offline default. icrawler is
 primarily a comparison provider because it produces local files rather than a
 remote `image_url`; use the comparison endpoint for
-`icrawler_google` and `icrawler_bing`.
+`icrawler_bing`.
 
 Successful normal results are stored under the versioned Redis key
 `image:v1:query:<sha256-of-normalized-query>` for seven days by default.
@@ -163,11 +149,10 @@ npm run build
 ## Limitations
 
 DDGS depends on upstream search-engine availability and may return empty,
-malformed, or restricted results. icrawler uses public Google/Bing crawling
-interfaces that can change or be blocked by anti-bot protections. KeyPix does
-not bypass access controls. Live smoke tests can therefore fail for reasons
-outside the application; those failures are different from automated unit
-test failures.
+malformed, or restricted results. icrawler's Bing interface can change or be
+blocked by anti-bot protections. KeyPix does not bypass access controls.
+Live smoke tests can therefore fail for reasons outside the application; those
+failures are different from automated unit test failures.
 
 This comparison interface is intended for local development, not public
 deployment. A public service would need authentication, rate limiting,

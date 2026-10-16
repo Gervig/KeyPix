@@ -24,7 +24,7 @@ def make_provider(settings: Settings):
     provider_name = settings.image_provider.casefold()
     if provider_name == "ddgs":
         return DDGSProvider(settings.ddgs_result_count, settings.provider_timeout_seconds)
-    if provider_name in {"icrawler_google", "icrawler_bing"}:
+    if provider_name == "icrawler_bing":
         return ICrawlerProvider(
             Path(settings.icrawler_data_dir), settings.icrawler_result_count
         )
@@ -133,18 +133,18 @@ def create_app(
                 results = await operation()
                 results = [static_path(result) for result in results]
                 return ProviderComparison(provider=provider, results=results)
-            except (ProviderError, ValueError, TimeoutError):
+            except (ProviderError, ValueError, TimeoutError) as exc:
                 logger.warning("Comparison provider failed: %s", provider)
                 return ProviderComparison(
                     provider=provider,
-                    error="Provider failed or was blocked by the upstream search service",
+                    error=str(exc)
+                    or "Provider failed or was blocked by the upstream search service",
                 )
 
         import asyncio
 
         comparisons = await asyncio.gather(
             run("ddgs", lambda: ddgs.search_comparison(query, limit)),
-            run("icrawler_google", lambda: crawler.search_comparison("google", query, limit)),
             run("icrawler_bing", lambda: crawler.search_comparison("bing", query, limit)),
         )
         return comparisons

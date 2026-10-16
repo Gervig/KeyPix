@@ -81,9 +81,7 @@ def test_provider_failure_is_bad_gateway():
 
 def test_provider_selection():
     assert isinstance(make_provider(Settings(image_provider="ddgs")), DDGSProvider)
-    assert isinstance(
-        make_provider(Settings(image_provider="icrawler_google")), ICrawlerProvider
-    )
+    assert isinstance(make_provider(Settings(image_provider="icrawler_bing")), ICrawlerProvider)
 
 
 def test_comparison_provider_failure_is_isolated(monkeypatch):
@@ -99,8 +97,6 @@ def test_comparison_provider_failure_is_isolated(monkeypatch):
             pass
 
         async def search_comparison(self, engine, query, limit):
-            if engine == "google":
-                raise ProviderError
             return [ComparisonResult(provider="icrawler_bing", local_path="bing/a.jpg")]
 
     monkeypatch.setattr("app.main.DDGSProvider", FakeDDGS)
@@ -110,5 +106,4 @@ def test_comparison_provider_failure_is_isolated(monkeypatch):
     assert response.status_code == 200
     groups = {group["provider"]: group for group in response.json()}
     assert groups["ddgs"]["results"]
-    assert groups["icrawler_google"]["error"]
     assert groups["icrawler_bing"]["results"]

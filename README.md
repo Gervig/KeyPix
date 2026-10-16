@@ -25,9 +25,7 @@ storage, and its grid automatically grows to the smallest square that fits
 all entries. TODO random selection is independent from the main board.
 
 For board image searches, parenthetical workbook context is removed before
-the provider is called. For example,
-`Kitagawa Marin (Dress-up Darling)` is searched as `Kitagawa Marin`, while the
-full label remains visible in the cell.
+the provider is called.
 
 The backend batch endpoint is:
 

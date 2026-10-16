@@ -184,3 +184,6 @@ cython_debug/
 node_modules/
 frontend/dist/
 *.tsbuildinfo
+
+# Local crawler output
+backend/data/

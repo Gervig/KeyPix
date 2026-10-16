@@ -3,6 +3,11 @@ from fastapi.testclient import TestClient
 from app.models import ImageResult
 from app.main import create_app
 from app.providers import ProviderError
+from app.config import Settings
+from app.main import make_provider
+from app.providers.ddgs_provider import DDGSProvider
+from app.providers.icrawler_provider import ICrawlerProvider
+from app.models import ComparisonResult
 
 
 class FakeRedis:
@@ -72,3 +77,38 @@ def test_empty_result_is_not_found():
 def test_provider_failure_is_bad_gateway():
     with TestClient(create_app(redis_client=FakeRedis(), provider=FailingProvider())) as client:
         assert client.get("/api/v1/image?q=unknown").status_code == 502
+
+
+def test_provider_selection():
+    assert isinstance(make_provider(Settings(image_provider="ddgs")), DDGSProvider)
+    assert isinstance(
+        make_provider(Settings(image_provider="icrawler_google")), ICrawlerProvider
+    )
+
+
+def test_comparison_provider_failure_is_isolated(monkeypatch):
+    class FakeDDGS:
+        def __init__(self, *args):
+            pass
+
+        async def search_comparison(self, query, limit):
+            return [ComparisonResult(provider="ddgs", image_url="https://example.com/a.jpg")]
+
+    class FakeCrawler:
+        def __init__(self, *args):
+            pass
+
+        async def search_comparison(self, engine, query, limit):
+            if engine == "google":
+                raise ProviderError
+            return [ComparisonResult(provider="icrawler_bing", local_path="bing/a.jpg")]
+
+    monkeypatch.setattr("app.main.DDGSProvider", FakeDDGS)
+    monkeypatch.setattr("app.main.ICrawlerProvider", FakeCrawler)
+    with TestClient(build_app()) as client:
+        response = client.get("/api/v1/compare?q=architecture&limit=5")
+    assert response.status_code == 200
+    groups = {group["provider"]: group for group in response.json()}
+    assert groups["ddgs"]["results"]
+    assert groups["icrawler_google"]["error"]
+    assert groups["icrawler_bing"]["results"]

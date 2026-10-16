@@ -9,7 +9,10 @@ class Settings(BaseSettings):
     cache_ttl_seconds: int = Field(default=604800, ge=1)
     negative_cache_ttl_seconds: int = Field(default=0, ge=0)
     image_provider: str = "mock"
-    serpapi_api_key: str | None = None
+    ddgs_result_count: int = Field(default=20, ge=1, le=100)
+    icrawler_result_count: int = Field(default=10, ge=1, le=100)
+    icrawler_data_dir: str = "data/comparison"
+    icrawler_timeout_seconds: float = Field(default=60, gt=0)
     provider_timeout_seconds: float = Field(default=8, gt=0)
     cors_origins: str = "http://localhost:5173"
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

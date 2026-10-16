@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl
 
 
 class ImageResult(BaseModel):
@@ -19,6 +19,23 @@ class CachedImage(ImageResult):
 class ImageResponse(ImageResult):
     query: str
     cached: bool
+
+
+class ComparisonResult(BaseModel):
+    provider: str
+    title: str | None = None
+    image_url: str | None = None
+    thumbnail_url: str | None = None
+    source_url: str | None = None
+    local_path: str | None = None
+    width: int | None = None
+    height: int | None = None
+
+
+class ProviderComparison(BaseModel):
+    provider: str
+    results: list[ComparisonResult] = Field(default_factory=list)
+    error: str | None = None
 
 
 def cache_timestamp() -> datetime:

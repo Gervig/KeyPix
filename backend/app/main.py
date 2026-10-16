@@ -1,14 +1,19 @@
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
 
 import redis.asyncio as redis
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from .cache import ImageCache
 from .config import Settings, get_settings
-from .models import ImageResponse
-from .providers import MockImageProvider, ProviderError, SerpApiProvider
+from .models import ImageResponse, ProviderComparison
+from .providers import MockImageProvider, ProviderError
+from .providers.ddgs_provider import DDGSProvider
+from .providers.icrawler_provider import ICrawlerProvider
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -16,10 +21,13 @@ MAX_QUERY_LENGTH = 500
 
 
 def make_provider(settings: Settings):
-    if settings.image_provider.casefold() == "serpapi":
-        if not settings.serpapi_api_key:
-            raise RuntimeError("SERPAPI_API_KEY is required when IMAGE_PROVIDER=serpapi")
-        return SerpApiProvider(settings.serpapi_api_key, settings.provider_timeout_seconds)
+    provider_name = settings.image_provider.casefold()
+    if provider_name == "ddgs":
+        return DDGSProvider(settings.ddgs_result_count, settings.provider_timeout_seconds)
+    if provider_name in {"icrawler_google", "icrawler_bing"}:
+        return ICrawlerProvider(
+            Path(settings.icrawler_data_dir), settings.icrawler_result_count
+        )
     return MockImageProvider()
 
 
@@ -29,6 +37,8 @@ def create_app(
     provider=None,
 ) -> FastAPI:
     settings = settings or get_settings()
+    comparison_root = Path(settings.icrawler_data_dir).resolve()
+    comparison_root.mkdir(parents=True, exist_ok=True)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -43,6 +53,11 @@ def create_app(
             await client.aclose()
 
     application = FastAPI(title="KeyPix API", version="1.0.0", lifespan=lifespan)
+    application.mount(
+        "/comparison-files",
+        StaticFiles(directory=str(comparison_root)),
+        name="comparison-files",
+    )
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
@@ -89,6 +104,50 @@ def create_app(
         except Exception:
             logger.exception("Could not cache successful image result")
         return ImageResponse(query=normalized, cached=False, **result.model_dump())
+
+    @application.get("/api/v1/compare", response_model=list[ProviderComparison])
+    async def compare_images(
+        request: Request,
+        q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH),
+        limit: int = Query(10, ge=1, le=50),
+    ):
+        query = q.strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="Query must not be blank")
+        ddgs = DDGSProvider(
+            settings.ddgs_result_count, settings.provider_timeout_seconds
+        )
+        crawler = ICrawlerProvider(
+            comparison_root, settings.icrawler_result_count, settings.icrawler_timeout_seconds
+        )
+
+        def static_path(result):
+            if result.local_path:
+                result.local_path = "/comparison-files/" + result.local_path.replace(
+                    "\\", "/"
+                )
+            return result
+
+        async def run(provider: str, operation: Any):
+            try:
+                results = await operation()
+                results = [static_path(result) for result in results]
+                return ProviderComparison(provider=provider, results=results)
+            except (ProviderError, ValueError, TimeoutError):
+                logger.warning("Comparison provider failed: %s", provider)
+                return ProviderComparison(
+                    provider=provider,
+                    error="Provider failed or was blocked by the upstream search service",
+                )
+
+        import asyncio
+
+        comparisons = await asyncio.gather(
+            run("ddgs", lambda: ddgs.search_comparison(query, limit)),
+            run("icrawler_google", lambda: crawler.search_comparison("google", query, limit)),
+            run("icrawler_bing", lambda: crawler.search_comparison("bing", query, limit)),
+        )
+        return comparisons
 
     return application
 

@@ -138,12 +138,11 @@ configuration.
 ## Operational boundaries
 
 - Redis availability is required for readiness and for normal image endpoints.
-- A Redis read failure is not converted into a successful response; errors
-  propagate from the cache lookup.
+- A Redis read failure is logged and treated as a cache miss, allowing the
+  provider result to be returned when the provider is available.
 - A failure while writing a successful result to Redis is logged, but the
   provider result is still returned to the caller.
 - Provider failures on a normal lookup become `502`; an empty provider result
   becomes `404`.
 - The comparison UI is for local development and provider evaluation, not a
   public image proxy or permanent image store.
-

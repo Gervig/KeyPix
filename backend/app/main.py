@@ -1,5 +1,6 @@
 import logging
 import asyncio
+from time import perf_counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -58,7 +59,6 @@ def create_app(
         app.state.cache = ImageCache(
             client,
             settings.cache_ttl_seconds,
-            settings.negative_cache_ttl_seconds,
             namespace=f"image:v2:{settings.image_provider.casefold()}",
         )
         app.state.provider = provider or make_provider(settings)
@@ -102,15 +102,29 @@ def create_app(
         cache: ImageCache = request.app.state.cache
         cached = await cache.get(normalized)
         if cached:
+            logger.info("image_lookup cache_hit provider=%s", settings.image_provider.casefold())
             return ImageResponse(
                 query=normalized,
                 cached=True,
                 **cached.model_dump(exclude={"normalized_query", "cached_at"}),
             )
+        logger.info("image_lookup cache_miss provider=%s", settings.image_provider.casefold())
+        started = perf_counter()
         try:
             result = await request.app.state.provider.search_images(normalized)
         except ProviderError:
+            logger.warning(
+                "image_lookup provider_failed provider=%s duration_ms=%.1f",
+                settings.image_provider.casefold(),
+                (perf_counter() - started) * 1000,
+            )
             raise HTTPException(status_code=502, detail="Image provider is unavailable")
+        logger.info(
+            "image_lookup provider_result provider=%s found=%s duration_ms=%.1f",
+            settings.image_provider.casefold(),
+            result is not None,
+            (perf_counter() - started) * 1000,
+        )
         if result is None:
             raise HTTPException(status_code=404, detail="No image found for this query")
         try:
@@ -123,6 +137,10 @@ def create_app(
     async def image_batch(request: ImageBatchRequest, app_request: Request):
         provider = app_request.app.state.provider
         semaphore = asyncio.Semaphore(8)
+        cache_hits = 0
+        cache_misses = 0
+        provider_failures = 0
+        provider_duration_ms = 0.0
         query_map = {
             query: image_query(query)
             for query in request.queries
@@ -132,17 +150,25 @@ def create_app(
 
         async def lookup(query: str):
             async with semaphore:
+                nonlocal cache_hits, cache_misses, provider_failures, provider_duration_ms
                 cached = await app_request.app.state.cache.get(query)
                 if cached:
-                    return query, ImageResponse(
+                    cache_hits += 1
+                    response = ImageResponse(
                         query=query,
                         cached=True,
                         **cached.model_dump(exclude={"normalized_query", "cached_at"}),
                     )
+                    return query, response
+                cache_misses += 1
+                started = perf_counter()
                 try:
                     result = await provider.search_images(query)
                 except ProviderError:
+                    provider_failures += 1
+                    provider_duration_ms += (perf_counter() - started) * 1000
                     return query, None
+                provider_duration_ms += (perf_counter() - started) * 1000
                 if result is None:
                     return query, None
                 try:
@@ -153,6 +179,16 @@ def create_app(
 
         results = await asyncio.gather(*(lookup(query) for query in unique_queries))
         result_map = dict(results)
+        logger.info(
+            "batch_image_lookup complete provider=%s queries=%d cache_hits=%d "
+            "cache_misses=%d provider_failures=%d provider_duration_ms=%.1f",
+            settings.image_provider.casefold(),
+            len(unique_queries),
+            cache_hits,
+            cache_misses,
+            provider_failures,
+            provider_duration_ms,
+        )
         return ImageBatchResponse(
             provider=settings.image_provider.casefold(),
             results={

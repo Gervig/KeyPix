@@ -8,7 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cache_ttl_seconds: int = Field(default=604800, ge=1)
-    negative_cache_ttl_seconds: int = Field(default=0, ge=0)
     image_provider: str = "ddgs"
     ddgs_result_count: int = Field(default=20, ge=1, le=100)
     icrawler_result_count: int = Field(default=10, ge=1, le=100)

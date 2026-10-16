@@ -136,8 +136,8 @@ negative results. A missing result is therefore retried on the next request.
 - `/ready` calls Redis `PING` and returns HTTP `503` when Redis is unavailable.
 - A corrupt JSON cache value is treated as a cache miss and logged as a
   warning.
-- Cache reads are not silently replaced with provider results when Redis
-  itself errors; the request surfaces the failure.
+- Cache reads fail open: a Redis read error is logged and treated as a miss, so
+  the provider can still return a result.
 - Cache writes are best-effort after a provider success. The image can still
   render during a Redis write problem, but subsequent requests will likely
   call the provider again.
@@ -165,4 +165,3 @@ curl "http://localhost:8000/api/v1/image?q=orange%20cat"
 The first successful response has `"cached": false`; a subsequent equivalent
 query, such as `ORANGE  CAT`, should return `"cached": true` while the entry is
 still present and valid in Redis.
-

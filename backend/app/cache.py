@@ -28,7 +28,12 @@ class ImageCache:
         self.namespace = namespace
 
     async def get(self, query: str) -> CachedImage | None:
-        raw = await self.redis.get(cache_key(query, self.namespace))
+        key = cache_key(query, self.namespace)
+        try:
+            raw = await self.redis.get(key)
+        except Exception:
+            logger.exception("cache_read_failed key=%s", key)
+            return None
         if raw is None:
             return None
         try:
@@ -36,7 +41,7 @@ class ImageCache:
                 raw = raw.decode("utf-8")
             return CachedImage.model_validate_json(raw)
         except (UnicodeDecodeError, ValueError, TypeError) as exc:
-            logger.warning("Ignoring corrupt cache entry for query key: %s", exc)
+            logger.warning("cache_value_invalid key=%s error=%s", key, type(exc).__name__)
             return None
 
     async def put(self, query: str, result: ImageResult) -> None:

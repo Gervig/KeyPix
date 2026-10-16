@@ -24,6 +24,21 @@ class FakeRedis:
         return True
 
 
+class ReadFailingRedis(FakeRedis):
+    async def get(self, key):
+        raise ConnectionError("redis unavailable")
+
+
+class WriteFailingRedis(FakeRedis):
+    async def set(self, key, value, ex):
+        raise ConnectionError("redis unavailable")
+
+
+class PingFailingRedis(FakeRedis):
+    async def ping(self):
+        raise ConnectionError("redis unavailable")
+
+
 class CountingProvider:
     calls = 0
     queries = []
@@ -79,6 +94,29 @@ def test_empty_result_is_not_found():
 def test_provider_failure_is_bad_gateway():
     with TestClient(create_app(redis_client=FakeRedis(), provider=FailingProvider())) as client:
         assert client.get("/api/v1/image?q=unknown").status_code == 502
+
+
+def test_redis_read_failure_falls_back_to_provider():
+    application = create_app(redis_client=ReadFailingRedis(), provider=CountingProvider())
+    with TestClient(application) as client:
+        response = client.get("/api/v1/image?q=orange%20cat")
+    assert response.status_code == 200
+    assert response.json()["cached"] is False
+    assert application.state.provider.calls >= 1
+
+
+def test_redis_write_failure_does_not_discard_provider_result():
+    with TestClient(
+        create_app(redis_client=WriteFailingRedis(), provider=CountingProvider())
+    ) as client:
+        response = client.get("/api/v1/image?q=orange%20cat")
+    assert response.status_code == 200
+    assert response.json()["image_url"] == "https://example.com/image.jpg"
+
+
+def test_redis_read_failure_does_not_change_readiness():
+    with TestClient(create_app(redis_client=PingFailingRedis(), provider=CountingProvider())) as client:
+        assert client.get("/ready").status_code == 503
 
 
 def test_provider_selection():

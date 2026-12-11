@@ -10,6 +10,42 @@ The comparison workflow intentionally does not use Redis. It is a local
 development tool for judging relevance and image quality. The normal
 `/api/v1/image` endpoint still uses the Redis-backed provider architecture.
 
+## Diamond board
+
+The **Grid board** page loads the 20 × 20 matrix from
+`docs/diamond_tier_list.xlsx`. The source workbook's bottom-right cell, `T20`,
+is placed at the top corner of the rotated square. Each cell displays its
+label and, when the configured image provider returns one, a cached image
+background.
+
+Use **Random cells** and **Roll selection** to choose a unique set of cells
+without replacement. The TODO section starts with the workbook's entries from
+row 30 and grows as you add items. New TODOs are stored in browser local
+storage, and its grid automatically grows to the smallest square that fits
+all entries. TODO random selection is independent from the main board.
+
+For board image searches, parenthetical workbook context is removed before
+the provider is called.
+
+The backend batch endpoint is:
+
+```powershell
+curl -X POST http://localhost:8000/api/v1/images `
+  -H "Content-Type: application/json" `
+  -d '{"queries":["orange cat","Malenia"]}'
+```
+
+It deduplicates queries, checks Redis first, and performs uncached provider
+lookups concurrently with a bounded eight-request semaphore. This prevents
+the board from making hundreds of sequential requests while still storing
+successful results under the normal versioned cache keys. With
+`IMAGE_PROVIDER=mock`, it is fast and offline-friendly. With `IMAGE_PROVIDER=ddgs`,
+loading a full board can be slow or limited by upstream search restrictions;
+the UI still renders cells when individual image lookups fail. The mock
+provider intentionally returns a labeled placeholder image. Set
+`IMAGE_PROVIDER=ddgs` in `.env` and restart the backend to request real remote
+image results.
+
 ## Setup
 
 Prerequisites:
@@ -107,13 +143,16 @@ curl "http://localhost:8000/ready"
 ```
 
 Set `IMAGE_PROVIDER=ddgs` to use DDGS as the normal URL-returning provider.
-`IMAGE_PROVIDER=mock` is the deterministic offline default. icrawler is
+DDGS is the default normal provider. Set `IMAGE_PROVIDER=mock` only when you
+want deterministic placeholders for offline development. icrawler is
 primarily a comparison provider because it produces local files rather than a
 remote `image_url`; use the comparison endpoint for
 `icrawler_bing`.
 
-Successful normal results are stored under the versioned Redis key
-`image:v1:query:<sha256-of-normalized-query>` for seven days by default.
+Successful normal results are stored under a provider-specific, versioned Redis
+key such as `image:v2:ddgs:query:<sha256-of-normalized-query>` for seven days
+by default. Provider-specific namespaces prevent old mock results from being
+returned after switching to DDGS.
 Comparison results are not cached: they are explicitly live samples for
 provider evaluation. Cache hits avoid a provider call; TTL means the value
 expires and is not a permanent database.

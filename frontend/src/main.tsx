@@ -41,6 +41,7 @@ function Board() {
   const [randomCount, setRandomCount] = useState(12);
   const [selected, setSelected] = useState<number[]>([]);
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
+  const [boardFullscreen, setBoardFullscreen] = useState(false);
   const [newTodo, setNewTodo] = useState("");
   const [loading, setLoading] = useState(true);
   const boardRequest = useRef(0);
@@ -112,19 +113,20 @@ function Board() {
     setBoard((current) => current ? { ...current } : current);
   }
   function diamondRows(grid: string[][]) {
+    const size = grid.length;
     const rows: string[][] = [];
-    for (let diagonal = 0; diagonal < 20; diagonal += 1) {
+    for (let diagonal = 0; diagonal < size; diagonal += 1) {
       const row: string[] = [];
-      for (let sourceRow = 19; sourceRow >= 19 - diagonal; sourceRow -= 1) {
-        const sourceColumn = 19 - (diagonal - (19 - sourceRow));
+      for (let sourceRow = size - 1; sourceRow >= size - 1 - diagonal; sourceRow -= 1) {
+        const sourceColumn = size - 1 - (diagonal - (size - 1 - sourceRow));
         row.push(grid[sourceRow][sourceColumn]);
       }
       rows.push(row);
     }
-    for (let diagonal = 18; diagonal >= 0; diagonal -= 1) {
+    for (let diagonal = size - 2; diagonal >= 0; diagonal -= 1) {
       const row: string[] = [];
-      for (let sourceRow = 19; sourceRow >= 19 - diagonal; sourceRow -= 1) {
-        const sourceColumn = 19 - (diagonal - (19 - sourceRow));
+      for (let sourceRow = size - 1; sourceRow >= size - 1 - diagonal; sourceRow -= 1) {
+        const sourceColumn = size - 1 - (diagonal - (size - 1 - sourceRow));
         row.push(grid[sourceRow][sourceColumn]);
       }
       rows.push(row);
@@ -136,13 +138,117 @@ function Board() {
   const mainRows = diamondRows(board.grid);
   const selectedNames = selected.map((index) => cells[index]);
   return <section className="board-page">
-    <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A 20 × 20 board seeded from the tier-list workbook. T20 is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
+    <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
     {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((name, index) => <div className="selection-item" key={`${name}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={name} image={images[name]} selected onOpen={setModalName} /></div>)}</div></section>}
-    <div className="board-label"><span>FULL BOARD · 400 CELLS</span><span>TOP CORNER = T20</span></div>
+    <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} onOpen={setModalName} />
     <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((name, index) => <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={todoSelected.includes(index)} onOpen={setModalName} />)}</div></section>
     {modalName && <ImageModal name={modalName} onClose={() => setModalName(null)} onChanged={(image) => setImages((current) => ({ ...current, [modalName]: image }))} />}
+    {boardFullscreen && <BoardFullscreenModal rows={mainRows} images={images} highlighted={selectedNames} onOpen={setModalName} onClose={() => setBoardFullscreen(false)} />}
   </section>;
+}
+
+function BoardFullscreenModal({ rows, images, highlighted, onOpen, onClose }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[]; onOpen: (name: string) => void; onClose: () => void }) {
+  const [zoom, setZoom] = useState(1);
+  const [dragging, setDragging] = useState(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number; scrollLeft: number; scrollTop: number } | null>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+
+  function setZoomLevel(nextZoom: number, pointerX?: number, pointerY?: number) {
+    const viewport = viewportRef.current;
+    const clamped = Math.min(3, Math.max(.5, Number(nextZoom.toFixed(2))));
+    if (!viewport || clamped === zoomRef.current) return;
+    const rect = viewport.getBoundingClientRect();
+    const localX = pointerX === undefined ? rect.width / 2 : pointerX - rect.left;
+    const localY = pointerY === undefined ? rect.height / 2 : pointerY - rect.top;
+    const contentX = (viewport.scrollLeft + localX - 24) / zoomRef.current;
+    const contentY = (viewport.scrollTop + localY - 24) / zoomRef.current;
+    setZoom(clamped);
+    requestAnimationFrame(() => {
+      viewport.scrollLeft = contentX * clamped - localX + 24;
+      viewport.scrollTop = contentY * clamped - localY + 24;
+    });
+  }
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setZoomLevel(zoomRef.current + (event.deltaY < 0 ? .25 : -.25), event.clientX, event.clientY);
+    };
+    const preventMiddleScroll = (event: MouseEvent) => {
+      if (event.button === 1) event.preventDefault();
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    viewport.addEventListener("auxclick", preventMiddleScroll);
+    viewport.addEventListener("contextmenu", preventMiddleScroll);
+    return () => {
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("auxclick", preventMiddleScroll);
+      viewport.removeEventListener("contextmenu", preventMiddleScroll);
+    };
+  }, []);
+
+  function startBoardDrag(event: React.MouseEvent<HTMLDivElement>) {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    dragRef.current = { x: event.clientX, y: event.clientY, scrollLeft: viewport.scrollLeft, scrollTop: viewport.scrollTop };
+    setDragging(true);
+  }
+
+  function moveBoardDrag(event: React.MouseEvent<HTMLDivElement>) {
+    if (!dragRef.current) return;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    viewport.scrollLeft = dragRef.current.scrollLeft - (event.clientX - dragRef.current.x);
+    viewport.scrollTop = dragRef.current.scrollTop - (event.clientY - dragRef.current.y);
+  }
+
+  function stopBoardDrag() {
+    dragRef.current = null;
+    setDragging(false);
+  }
+
+  return <div className="board-fullscreen-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="board-fullscreen" role="dialog" aria-modal="true" aria-label="Fullscreen board">
+      <header className="board-fullscreen-header">
+        <div><p className="eyebrow">FULL BOARD</p><h2>Diamond view</h2></div>
+        <div className="board-zoom-controls">
+          <button type="button" onClick={() => setZoomLevel(zoomRef.current - .25)} aria-label="Zoom out">−</button>
+          <span>{Math.round(zoom * 100)}%</span>
+          <button type="button" onClick={() => setZoomLevel(zoomRef.current + .25)} aria-label="Zoom in">+</button>
+          <button type="button" onClick={() => { setZoom(1); if (viewportRef.current) { viewportRef.current.scrollLeft = 0; viewportRef.current.scrollTop = 0; } }}>Reset</button>
+          <button type="button" className="modal-close" onClick={onClose} aria-label="Close fullscreen board">×</button>
+        </div>
+      </header>
+      <div
+        ref={viewportRef}
+        className={`board-fullscreen-viewport ${dragging ? "dragging" : ""}`}
+        onMouseDown={startBoardDrag}
+        onMouseMove={moveBoardDrag}
+        onMouseUp={stopBoardDrag}
+        onMouseLeave={stopBoardDrag}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        <div className="board-fullscreen-scale" style={{ width: 960 * zoom, height: 880 * zoom }}>
+          <div className="board-fullscreen-content" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>
+            <DiamondGrid rows={rows} images={images} highlighted={highlighted} onOpen={onOpen} />
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>;
 }
 
 function DiamondGrid({ rows, images, highlighted, onOpen }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[]; onOpen: (name: string) => void }) {
@@ -186,6 +292,8 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
   type Options = { active: ImageResult | null; results: Result[] };
   const [options, setOptions] = useState<Options>({ active: null, results: [] });
   const [index, setIndex] = useState(0);
+  const [showGrid, setShowGrid] = useState(false);
+  const [preloadedSources, setPreloadedSources] = useState<Set<string>>(new Set());
   const [manualUrl, setManualUrl] = useState("");
   const [cropEnabled, setCropEnabled] = useState(false);
   const [crop, setCrop] = useState<ImageCrop>({ x: 0.2, y: 0.2, width: 0.6, height: 0.6 });
@@ -203,6 +311,63 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
     ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
     : result?.image_url || result?.thumbnail_url || options.active?.image_url;
   if (preview?.startsWith("/")) preview = `${API}${preview}`;
+
+  const gridResults = useMemo(() => {
+    const combined: Result[] = [];
+    if (options.active?.image_url || options.active?.thumbnail_url) {
+      combined.push({
+        provider: "active",
+        title: options.active.title,
+        image_url: options.active.image_url,
+        thumbnail_url: options.active.thumbnail_url,
+      });
+    }
+    options.results.forEach((result) => {
+      const source = result.local_path
+        ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
+        : result.image_url || result.thumbnail_url;
+      const duplicate = combined.some((item) => {
+        const itemSource = item.local_path
+          ? `${API}/comparison-files/${item.local_path.replace(/^\/+/, "")}`
+          : item.image_url || item.thumbnail_url;
+        return itemSource === source;
+      });
+      if (!duplicate) combined.push(result);
+    });
+    return combined;
+  }, [options]);
+
+  useEffect(() => {
+    if (!gridResults.length) return;
+    let cancelled = false;
+    const timers: number[] = [];
+
+    gridResults.slice(1).forEach((result, offset) => {
+      const source = result.local_path
+        ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
+        : result.image_url || result.thumbnail_url;
+      if (!source) return;
+      const timer = window.setTimeout(() => {
+        if (cancelled) return;
+        const image = new Image();
+        image.onload = image.onerror = () => {
+          if (cancelled) return;
+          setPreloadedSources((current) => {
+            const next = new Set(current);
+            next.add(source);
+            return next;
+          });
+        };
+        image.src = source.startsWith("/") ? `${API}${source}` : source;
+      }, (offset + 1) * 90);
+      timers.push(timer);
+    });
+
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [gridResults]);
 
   useEffect(() => {
     fetchJson<Options>(`options:${name}`, `${API}/api/v1/images/options?q=${encodeURIComponent(name)}&limit=20`)
@@ -360,7 +525,7 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
       }
       const saved = await response.json();
       const value = saved.image_url;
-      const absolute = `${API}${value}`;
+      const absolute = `${API}${value}?v=${Date.now()}`;
       setOptions((current) => ({
         active: { image_url: value, thumbnail_url: value, manual: true, crop },
         results: [{ provider: "manual", title: file.name, image_url: value, thumbnail_url: value }, ...current.results.filter((item) => item.image_url !== value)],
@@ -499,7 +664,46 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
       <header className="image-modal-header"><div><p className="eyebrow">IMAGE OPTIONS</p><h2>{name}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button></header>
       <div className="image-modal-body">
         <div className="image-modal-preview">
-          {preview ? <div
+          {showGrid ? <div className="image-options-grid" aria-label="All image options">
+            {gridResults.map((gridResult, gridIndex) => {
+              const source = gridResult.local_path
+                ? `${API}/comparison-files/${gridResult.local_path.replace(/^\/+/, "")}`
+                : gridResult.image_url || gridResult.thumbnail_url;
+              const absoluteSource = source?.startsWith("/") ? `${API}${source}` : source;
+              const selected = gridIndex === 0
+                ? Boolean(options.active && (options.active.image_url === gridResult.image_url || options.active.thumbnail_url === gridResult.thumbnail_url))
+                : options.results[index]?.image_url === gridResult.image_url || options.results[index]?.thumbnail_url === gridResult.thumbnail_url;
+              return <button
+                type="button"
+                className={`image-option ${selected ? "selected" : ""}`}
+                key={`${absoluteSource || "missing"}-${gridIndex}`}
+                onClick={() => {
+                  if (gridIndex === 0 && options.active) {
+                    const activeIndex = options.results.findIndex((item) =>
+                      item.image_url === options.active?.image_url
+                      || item.thumbnail_url === options.active?.image_url
+                    );
+                    if (activeIndex >= 0) chooseResult(activeIndex);
+                    setShowGrid(false);
+                    return;
+                  }
+                  const resultIndex = options.results.findIndex((item) =>
+                    item.image_url === gridResult.image_url
+                    || item.thumbnail_url === gridResult.thumbnail_url
+                    || item.image_url === gridResult.thumbnail_url
+                  );
+                  if (resultIndex >= 0) chooseResult(resultIndex);
+                  setShowGrid(false);
+                }}
+                aria-label={`Choose image ${gridIndex + 1}`}
+              >
+                {absoluteSource
+                  ? <RemoteImage source={absoluteSource} alt={gridResult.title || name} className="image-option-image" />
+                  : <div className="image-option-image image-fallback">Image unavailable</div>}
+                {preloadedSources.has(absoluteSource || "") && <span className="image-option-ready" aria-label="Ready">✓</span>}
+              </button>;
+            })}
+          </div> : preview ? <div
             ref={workspaceRef}
             className={`crop-workspace ${cropEnabled ? "crop-enabled" : ""}`}
             onPointerDown={startImageDrag}
@@ -535,7 +739,9 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
           <label className="upload-button">Upload image<input type="file" accept="image/*" onChange={(event) => uploadFile(event.target.files?.[0])} /></label>
           <div className="crop-controls"><button type="button" className={cropEnabled ? "active" : ""} onClick={toggleCrop}>Crop</button><label>Zoom<input type="range" min={zoomBounds().min} max={zoomBounds().max} step=".05" value={zoom} onChange={(event) => applyZoom(Number(event.target.value))} /></label></div>
           {cropEnabled && <div className="crop-actions"><button type="button" onClick={() => { setCrop({ x: 0.2, y: 0.2, width: 0.6, height: 0.6 }); setPan({ x: 0, y: 0 }); setZoom(1); }}>Reset</button><button type="button" onClick={cancelCrop}>Cancel</button></div>}
-          <div className="manual-map"><span>Key</span><code>{name}</code><span>Value</span><code>{result?.provider === "manual" ? "manual override" : "search result"}</code></div>
+          {gridResults.length > 0 && <button type="button" className="see-all-images" onClick={() => setShowGrid((current) => !current)}>
+            {showGrid ? "Back to selected image" : `See all ${gridResults.length} images`}
+          </button>}
         </aside>
       </div>
     </section>

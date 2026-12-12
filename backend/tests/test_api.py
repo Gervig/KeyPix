@@ -12,7 +12,6 @@ from app.config import Settings
 from app.main import make_provider
 from app.providers.ddgs_provider import DDGSProvider
 from app.providers.icrawler_provider import ICrawlerProvider
-from app.models import ComparisonResult
 
 
 class FakeRedis:
@@ -133,29 +132,6 @@ def test_default_provider_is_ddgs():
     assert isinstance(make_provider(Settings()), DDGSProvider)
 
 
-def test_comparison_provider_failure_is_isolated(monkeypatch):
-    class FakeDDGS:
-        def __init__(self, *args):
-            pass
-
-        async def search_comparison(self, query, limit):
-            return [ComparisonResult(provider="ddgs", image_url="https://example.com/a.jpg")]
-
-    class FakeCrawler:
-        def __init__(self, *args):
-            pass
-
-        async def search_comparison(self, engine, query, limit):
-            return [ComparisonResult(provider="icrawler_bing", local_path="bing/a.jpg")]
-
-    monkeypatch.setattr("app.main.DDGSProvider", FakeDDGS)
-    monkeypatch.setattr("app.main.ICrawlerProvider", FakeCrawler)
-    with TestClient(build_app()) as client:
-        response = client.get("/api/v1/compare?q=architecture&limit=5")
-    assert response.status_code == 200
-    groups = {group["provider"]: group for group in response.json()}
-    assert groups["ddgs"]["results"]
-    assert groups["icrawler_bing"]["results"]
 
 
 def test_board_endpoint_loads_workbook_shape():

@@ -35,10 +35,6 @@ class ComparisonResult(BaseModel):
     height: int | None = None
 
 
-class ProviderComparison(BaseModel):
-    provider: str
-    results: list[ComparisonResult] = Field(default_factory=list)
-    error: str | None = None
 
 
 class ImageBatchRequest(BaseModel):

@@ -56,6 +56,8 @@
 .board-fullscreen-content .diamond-stage{width:960px;margin:0;overflow:visible}
 .board-fullscreen-content .cell{font-size:5px;line-height:.9}
 .board-fullscreen-content .cell span{font-size:5px;line-height:.9;bottom:1px;left:1px;right:1px;max-height:42%;padding:1px;overflow:hidden;text-overflow:ellipsis}
+.diamond-stage .cell{font-size:5px;line-height:.9}
+.diamond-stage .cell span{font-size:5px;line-height:.9;bottom:1px;left:1px;right:1px;max-height:42%;padding:1px;overflow:hidden;text-overflow:ellipsis}
 .see-all-images{width:100%;margin-top:auto}
 .image-options-grid{height:min(68vh,680px);overflow:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-content:start;gap:8px;padding:2px}
 .image-option{position:relative;aspect-ratio:1;border:1px solid #30352e;border-radius:5px;padding:0;overflow:hidden;background:#20231f;cursor:pointer}

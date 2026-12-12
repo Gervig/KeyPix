@@ -290,9 +290,19 @@ def test_manual_upload_is_stored_under_search_key(tmp_path):
                 "content_base64": "aGVsbG8=",
             },
         )
+        replacement = client.post(
+            "/api/v1/images/upload",
+            json={
+                "query": "Rebecca",
+                "filename": "replacement.png",
+                "content_base64": "aGVsbG8=",
+            },
+        )
     assert response.status_code == 200
     body = response.json()
     assert body["image_url"].startswith("/uploads/rebecca_")
+    assert replacement.status_code == 200
+    assert replacement.json()["image_url"] != body["image_url"]
 
 
 def test_missing_manual_upload_file_is_ignored(tmp_path):

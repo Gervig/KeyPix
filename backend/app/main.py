@@ -6,6 +6,7 @@ import io
 import json
 import re
 import urllib.parse
+import uuid
 from time import perf_counter
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -444,12 +445,9 @@ def create_app(
         slug = re.sub(r"[^A-Za-z0-9_-]+", "_", image_query(query)).strip("_").lower()[:60]
         if not slug:
             slug = "image"
-        existing = [
-            path for path in uploads_root.iterdir()
-            if path.is_file() and path.stem.startswith(f"{slug}_")
-        ]
-        next_number = len(existing) + 1
-        filename = f"{slug}_{next_number:02d}{extension}"
+        filename = f"{slug}_{uuid.uuid4().hex[:12]}{extension}"
+        while (uploads_root / filename).exists():
+            filename = f"{slug}_{uuid.uuid4().hex[:12]}{extension}"
         (uploads_root / filename).write_bytes(content)
         image_url = f"/uploads/{urllib.parse.quote(filename)}"
 

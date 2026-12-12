@@ -129,12 +129,36 @@ celerybeat.pid
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Credentials and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+credentials.json
+service-account*.json
+secrets*.json
+
+# Local databases and logs
+*.sqlite
+*.sqlite3
+*.db
+*.log
 
 # Spyder project settings
 .spyderproject
@@ -186,9 +210,7 @@ frontend/dist/
 *.tsbuildinfo
 
 # Local crawler output
-backend/data/
+/backend/data/
+/data/
 docs/diamond_tier_list.xlsx
-
-# Local uploads
-data/uploads/
-data/manual_images.json
+/backend/manual_images.json

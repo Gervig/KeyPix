@@ -8,6 +8,8 @@ type BoardData = { grid: string[][]; todos: string[] };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 type Comparison = { provider: string; results: Result[]; error?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+// The API returns saved files as relative "/uploads/..." paths; the browser must load them from the API origin.
+const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
 function fetchJson<T>(key: string, input: RequestInfo | URL, init?: RequestInit): Promise<T> {
@@ -149,8 +151,9 @@ function DiamondGrid({ rows, images, highlighted, onOpen }: { rows: string[][]; 
 }
 
 function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
-  const source = image?.thumbnail_url || image?.image_url;
-  const crop = image?.crop;
+  const source = assetUrl(image?.thumbnail_url || image?.image_url);
+  // A full-frame crop means "already cropped" and must not be zoomed again.
+  const crop = image?.crop && (image.crop.width < 0.999 || image.crop.height < 0.999) ? image.crop : undefined;
   const zoom = crop ? 1 + ((crop.width + crop.height) / 2) * 0.35 : 1;
   const position = crop ? `${(crop.x + crop.width / 2) * 100}% ${(crop.y + crop.height / 2) * 100}%` : "50% 50%";
   return <button type="button" className={`cell ${selected ? "selected" : ""}`} title={`Open ${name}`} onClick={() => onOpen(name)}>
@@ -194,6 +197,7 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
   const [previewLoading, setPreviewLoading] = useState(true);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState("");
+  const [saving, setSaving] = useState(false);
   const result = options.results[index];
   let preview = result?.local_path
     ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
@@ -227,8 +231,7 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
     const workspace = workspaceRef.current;
     if (!workspace) return;
     const updateSize = () => {
-      const rect = workspace.getBoundingClientRect();
-      setCropSize(Math.min(rect.width, rect.height) * 0.6);
+      setCropSize(Math.min(workspace.clientWidth, workspace.clientHeight) * 0.6);
     };
     updateSize();
     const observer = new ResizeObserver(updateSize);
@@ -236,6 +239,67 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
     return () => observer.disconnect();
   }, [cropEnabled, preview]);
 
+
+  function zoomBounds() {
+    const workspace = workspaceRef.current;
+    if (!cropEnabled || !naturalSize || !workspace) return { min: 0.25, max: 4 };
+    const baseScale = Math.min(workspace.clientWidth / naturalSize.width, workspace.clientHeight / naturalSize.height);
+    // The crop box must never be larger than the image's shorter side.
+    const min = Math.max(0.25, cropSize / (baseScale * Math.min(naturalSize.width, naturalSize.height)));
+    return { min, max: Math.max(4, min) };
+  }
+
+  function clampView(nextPan: { x: number; y: number }, nextZoom: number) {
+    const workspace = workspaceRef.current;
+    const bounds = zoomBounds();
+    const clampedZoom = Math.min(bounds.max, Math.max(bounds.min, nextZoom));
+    if (!cropEnabled || !naturalSize || !workspace) return { pan: nextPan, zoom: clampedZoom };
+    const baseScale = Math.min(workspace.clientWidth / naturalSize.width, workspace.clientHeight / naturalSize.height);
+    const scale = baseScale * clampedZoom;
+    // Keep the crop box fully inside the image so what is saved is exactly what is outlined.
+    const maxX = Math.max(0, (naturalSize.width * scale - cropSize) / 2);
+    const maxY = Math.max(0, (naturalSize.height * scale - cropSize) / 2);
+    return { pan: { x: Math.min(maxX, Math.max(-maxX, nextPan.x)), y: Math.min(maxY, Math.max(-maxY, nextPan.y)) }, zoom: clampedZoom };
+  }
+
+  function applyZoom(nextZoom: number) {
+    const next = clampView(pan, nextZoom);
+    setZoom(Number(next.zoom.toFixed(3)));
+    setPan(next.pan);
+  }
+
+  function toggleCrop() {
+    setCropEnabled((current) => !current);
+    setDragStart(null);
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }
+
+  // React attaches wheel listeners as passive, so preventDefault() there is ignored (and the modal scrolls).
+  const nudgeZoomRef = useRef<(delta: number) => void>(() => undefined);
+  nudgeZoomRef.current = (delta) => applyZoom(zoom + delta);
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      nudgeZoomRef.current(event.deltaY > 0 ? -0.1 : 0.1);
+    };
+    workspace.addEventListener("wheel", onWheel, { passive: false });
+    return () => workspace.removeEventListener("wheel", onWheel);
+  }, [preview]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    const next = clampView(pan, zoom);
+    if (next.zoom !== zoom) setZoom(next.zoom);
+    if (next.pan.x !== pan.x || next.pan.y !== pan.y) setPan(next.pan);
+  }, [naturalSize, cropSize, cropEnabled]);
 
   async function chooseResult(nextIndex: number) {
     const next = options.results[nextIndex];
@@ -330,74 +394,56 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
   }
 
   async function saveImage() {
-    if (!preview) return;
+    if (!preview || saving) return;
     setSaveStatus("");
     const imageUrl = preview.startsWith(API) ? preview.slice(API.length) : preview;
-    let savedCrop: ImageCrop | undefined;
-    let centerX = 0.5;
-    let centerY = 0.5;
+    let cropRect: ImageCrop | undefined;
     if (cropEnabled) {
       const workspace = workspaceRef.current;
-      if (!workspace) return;
-      const rect = workspace.getBoundingClientRect();
-      if (!naturalSize) return;
-      const baseScale = Math.min(
-        rect.width / naturalSize.width,
-        rect.height / naturalSize.height,
-      );
-      const renderedWidth = naturalSize.width * baseScale * zoom;
-      const renderedHeight = naturalSize.height * baseScale * zoom;
-      centerX = 0.5 - pan.x / renderedWidth;
-      centerY = 0.5 - pan.y / renderedHeight;
-      const size = Math.min(1, 0.6 / zoom);
-      savedCrop = {
-        x: Math.min(1, Math.max(0, centerX)),
-        y: Math.min(1, Math.max(0, centerY)),
-        width: size,
-        height: size,
+      if (!workspace || !naturalSize) { setSaveStatus("Image is still loading"); return; }
+      // Same geometry that draws the box: screen px per source px, then the box mapped back to source px.
+      const baseScale = Math.min(workspace.clientWidth / naturalSize.width, workspace.clientHeight / naturalSize.height);
+      const scale = baseScale * zoom;
+      const side = cropSize / scale;
+      cropRect = {
+        x: (naturalSize.width / 2 - pan.x / scale - side / 2) / naturalSize.width,
+        y: (naturalSize.height / 2 - pan.y / scale - side / 2) / naturalSize.height,
+        width: side / naturalSize.width,
+        height: side / naturalSize.height,
       };
     }
-    const response = await fetch(`${API}/api/v1/images/save`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        query: name,
-        image_url: imageUrl,
-        crop_enabled: cropEnabled,
-        center_x: centerX,
-        center_y: centerY,
-        zoom,
-      }),
-    });
-    if (!response.ok) {
+    setSaving(true);
+    try {
+      const response = await fetch(`${API}/api/v1/images/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: name, image_url: imageUrl, crop_enabled: cropEnabled, crop: cropRect }),
+      });
+      if (!response.ok) { setSaveStatus("Could not save image"); return; }
+      const saved = await response.json();
+      const absoluteUrl = assetUrl(saved.image_url) as string;
+      setOptions((current) => ({
+        active: { image_url: absoluteUrl, thumbnail_url: absoluteUrl, manual: true, crop: saved.crop || undefined },
+        results: [
+          { provider: "manual", title: "Saved image", image_url: absoluteUrl, thumbnail_url: absoluteUrl },
+          ...current.results.filter((item) => item.image_url !== absoluteUrl),
+        ],
+      }));
+      setIndex(0);
+      setNaturalSize(null);
+      setCrop(saved.crop || { x: 0.2, y: 0.2, width: 0.6, height: 0.6 });
+      onChanged({ image_url: absoluteUrl, thumbnail_url: absoluteUrl, manual: true, crop: saved.crop || undefined });
+      // The preview is now the finished crop: leave crop mode and drop the old pan/zoom.
+      setCropEnabled(false);
+      setDragStart(null);
+      setPan({ x: 0, y: 0 });
+      setZoom(1);
+      setSaveStatus("New image saved");
+    } catch {
       setSaveStatus("Could not save image");
-      return;
+    } finally {
+      setSaving(false);
     }
-    const saved = await response.json();
-    const absoluteUrl = saved.image_url.startsWith("/")
-      ? `${API}${saved.image_url}`
-      : saved.image_url;
-    setOptions((current) => ({
-      active: {
-        image_url: absoluteUrl,
-        thumbnail_url: absoluteUrl,
-        manual: true,
-        crop: saved.crop || undefined,
-      },
-      results: [
-        { provider: "manual", title: "Saved image", image_url: absoluteUrl, thumbnail_url: absoluteUrl },
-        ...current.results.filter((item) => item.image_url !== absoluteUrl),
-      ],
-    }));
-    setIndex(0);
-    setCrop(saved.crop || { x: 0.2, y: 0.2, width: 0.6, height: 0.6 });
-    onChanged({
-      image_url: absoluteUrl,
-      thumbnail_url: absoluteUrl,
-      manual: true,
-      crop: saved.crop || undefined,
-    });
-    setSaveStatus("New image saved");
   }
 
   function startImageDrag(event: React.PointerEvent<HTMLDivElement>) {
@@ -414,10 +460,10 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
 
   function moveImage(event: React.PointerEvent<HTMLDivElement>) {
     if (!dragStart) return;
-    setPan({
+    setPan(clampView({
       x: dragStart.panX + event.clientX - dragStart.pointerX,
       y: dragStart.panY + event.clientY - dragStart.pointerY,
-    });
+    }, zoom).pan);
   }
 
   function stopImageDrag(event: React.PointerEvent<HTMLDivElement>) {
@@ -434,12 +480,6 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
     setZoom(1);
   }
 
-  function zoomFromWheel(event: React.WheelEvent<HTMLDivElement>) {
-    event.preventDefault();
-    const direction = event.deltaY > 0 ? -0.1 : 0.1;
-    setZoom((current) => Math.min(3, Math.max(0.25, Number((current + direction).toFixed(2)))));
-  }
-
   return <div className="image-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section className="image-modal" role="dialog" aria-modal="true" aria-label={`Image options for ${name}`}>
       <header className="image-modal-header"><div><p className="eyebrow">IMAGE OPTIONS</p><h2>{name}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button></header>
@@ -452,7 +492,7 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
             onPointerMove={moveImage}
             onPointerUp={stopImageDrag}
             onPointerCancel={stopImageDrag}
-            onWheel={zoomFromWheel}
+            onLostPointerCapture={stopImageDrag}
           >
             {previewLoading && <div className="modal-loading" role="status"><span className="loading-spinner" /><span>Loading image...</span></div>}
             <RemoteImage
@@ -474,12 +514,12 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
           </div>
         </div>
         <aside className="image-modal-actions">
-          <button type="button" onClick={saveImage}>Save</button>
+          <button type="button" onClick={saveImage} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
           {saveStatus && <p className={`save-status ${saveStatus === "New image saved" ? "success" : "error"}`} role="status">{saveStatus}</p>}
           <label>Manual image URL<input value={manualUrl} onChange={(event) => setManualUrl(event.target.value)} placeholder="https://..." /></label>
           <button type="button" onClick={saveManualUrl}>Use URL</button>
           <label className="upload-button">Upload image<input type="file" accept="image/*" onChange={(event) => uploadFile(event.target.files?.[0])} /></label>
-          <div className="crop-controls"><button type="button" className={cropEnabled ? "active" : ""} onClick={() => setCropEnabled((current) => !current)}>Crop</button><label>Zoom<input type="range" min=".25" max="3" step=".1" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /></label></div>
+          <div className="crop-controls"><button type="button" className={cropEnabled ? "active" : ""} onClick={toggleCrop}>Crop</button><label>Zoom<input type="range" min={zoomBounds().min} max={zoomBounds().max} step=".05" value={zoom} onChange={(event) => applyZoom(Number(event.target.value))} /></label></div>
           {cropEnabled && <div className="crop-actions"><button type="button" onClick={() => { setCrop({ x: 0.2, y: 0.2, width: 0.6, height: 0.6 }); setPan({ x: 0, y: 0 }); setZoom(1); }}>Reset</button><button type="button" onClick={cancelCrop}>Cancel</button></div>}
           <div className="manual-map"><span>Key</span><code>{name}</code><span>Value</span><code>{result?.provider === "manual" ? "manual override" : "search result"}</code></div>
         </aside>

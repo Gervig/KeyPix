@@ -79,10 +79,20 @@ class CropRequest(BaseModel):
     crop: dict[str, float]
 
 
+class CropRect(BaseModel):
+    """Crop rectangle as fractions of the source image's width and height."""
+
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+    width: float = Field(allow_inf_nan=False, gt=0)
+    height: float = Field(allow_inf_nan=False, gt=0)
+
+
 class SaveImageRequest(BaseModel):
     query: str
     image_url: str
     crop_enabled: bool = False
+    crop: CropRect | None = None
     center_x: float = 0.5
     center_y: float = 0.5
     zoom: float = 1

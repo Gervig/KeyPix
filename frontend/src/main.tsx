@@ -805,6 +805,11 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [attemptNumber, setAttemptNumber] = useState(1);
   const [ended, setEnded] = useState(false);
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
+  const [mazeZoom, setMazeZoom] = useState(1);
+  const [mazeDragging, setMazeDragging] = useState(false);
+  const [mazePan, setMazePan] = useState({ x: 0, y: 0 });
+  const mazeViewportRef = useRef<HTMLDivElement | null>(null);
+  const mazeDragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const attemptId = useRef(0);
   const size = gameConfig.mazeRun.gridSize;
   const center = Math.floor(size / 2) * size + Math.floor(size / 2);
@@ -816,10 +821,63 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     if (!mazeFullscreen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMazeFullscreen(false);
+      if (event.key === "Escape") {
+        setMazeFullscreen(false);
+        setMazePan({ x: 0, y: 0 });
+        setMazeDragging(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, [mazeFullscreen]);
+
+  useEffect(() => {
+    if (!mazeFullscreen) return;
+    const onMiddleDown = (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+    };
+    const onMouseMove = (event: MouseEvent) => {
+      if (!mazeDragRef.current) return;
+      event.preventDefault();
+      setMazePan({
+        x: mazeDragRef.current.panX + event.clientX - mazeDragRef.current.x,
+        y: mazeDragRef.current.panY + event.clientY - mazeDragRef.current.y,
+      });
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      if (event.button !== 1) return;
+      mazeDragRef.current = null;
+      setMazeDragging(false);
+    };
+    window.addEventListener("mousedown", onMiddleDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    return () => {
+      window.removeEventListener("mousedown", onMiddleDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [mazeFullscreen]);
+
+  useEffect(() => {
+    const viewport = mazeViewportRef.current;
+    if (!mazeFullscreen || !viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setMazeZoom((current) => Math.min(3, Math.max(.5, Number((current + (event.deltaY < 0 ? .25 : -.25)).toFixed(2)))));
+    };
+    const preventMiddleClick = (event: MouseEvent) => {
+      if (event.button === 1) event.preventDefault();
+    };
+    viewport.addEventListener("wheel", onWheel, { passive: false });
+    viewport.addEventListener("auxclick", preventMiddleClick);
+    viewport.addEventListener("contextmenu", preventMiddleClick);
+    return () => {
+      viewport.removeEventListener("wheel", onWheel);
+      viewport.removeEventListener("auxclick", preventMiddleClick);
+      viewport.removeEventListener("contextmenu", preventMiddleClick);
+    };
   }, [mazeFullscreen]);
 
   useEffect(() => {
@@ -907,6 +965,32 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
+  }
+
+  function startMazeDrag(event: React.MouseEvent<HTMLDivElement>) {
+    if (!mazeFullscreen || event.button !== 1) return;
+    event.preventDefault();
+    mazeDragRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      panX: mazePan.x,
+      panY: mazePan.y,
+    };
+    setMazeDragging(true);
+  }
+
+  function moveMazeDrag(event: React.MouseEvent<HTMLDivElement>) {
+    if (!mazeDragRef.current || !mazeFullscreen) return;
+    event.preventDefault();
+    setMazePan({
+      x: mazeDragRef.current.panX + event.clientX - mazeDragRef.current.x,
+      y: mazeDragRef.current.panY + event.clientY - mazeDragRef.current.y,
+    });
+  }
+
+  function stopMazeDrag() {
+    mazeDragRef.current = null;
+    setMazeDragging(false);
   }
 
   function positionIsAdjacent(from: number, to: number) {
@@ -1040,9 +1124,24 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
           <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
           <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
-          {mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(false)} aria-label="Close fullscreen maze board">×</button>}
+          {mazeFullscreen && <>
+            <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
+            <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
+            <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
+            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze zoom">Reset</button>
+            <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
+          </>}
         </div>
-        <div className="maze-board">
+        <div
+          ref={mazeViewportRef}
+          className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""}`}
+          onMouseDown={startMazeDrag}
+          onMouseMove={moveMazeDrag}
+          onMouseUp={stopMazeDrag}
+          onMouseLeave={stopMazeDrag}
+          onContextMenu={(event) => event.preventDefault()}
+          style={mazeFullscreen ? { transform: `translate(${mazePan.x}px, ${mazePan.y}px) scale(${mazeZoom})`, transformOrigin: "center" } : undefined}
+        >
           <svg className="maze-lines" viewBox="0 0 900 900" preserveAspectRatio="none" aria-hidden="true">
             {path.slice(1).map((position, index) => {
               const from = path[index];

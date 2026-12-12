@@ -115,23 +115,17 @@ function Board() {
   function diamondRows(grid: string[][]) {
     const size = grid.length;
     const rows: string[][] = [];
-    for (let diagonal = 0; diagonal < size; diagonal += 1) {
-      const row: string[] = [];
-      for (let sourceRow = size - 1; sourceRow >= size - 1 - diagonal; sourceRow -= 1) {
-        const sourceColumn = size - 1 - (diagonal - (size - 1 - sourceRow));
-        row.push(grid[sourceRow][sourceColumn]);
-      }
-      rows.push(row);
+    const values = grid.flat();
+    let offset = 0;
+    for (let length = 1; length <= size; length += 1) {
+      rows.push(values.slice(offset, offset + length));
+      offset += length;
     }
-    for (let diagonal = size - 2; diagonal >= 0; diagonal -= 1) {
-      const row: string[] = [];
-      for (let sourceRow = size - 1; sourceRow >= size - 1 - diagonal; sourceRow -= 1) {
-        const sourceColumn = size - 1 - (diagonal - (size - 1 - sourceRow));
-        row.push(grid[sourceRow][sourceColumn]);
-      }
-      rows.push(row);
+    for (let length = size - 1; length >= 1; length -= 1) {
+      rows.push(values.slice(offset, offset + length));
+      offset += length;
     }
-    return rows;
+    return rows.reverse();
   }
   if (!board) return <section className="board-page"><p>{loading ? "Loading board..." : "Could not load the board."}</p></section>;
   const cells = board.grid.flat();

@@ -829,13 +829,20 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mazeFullscreen]);
+  }, [mazeFullscreen, mazePan]);
 
   useEffect(() => {
     if (!mazeFullscreen) return;
     const onMiddleDown = (event: MouseEvent) => {
       if (event.button !== 1) return;
       event.preventDefault();
+      mazeDragRef.current = {
+        x: event.clientX,
+        y: event.clientY,
+        panX: mazePan.x,
+        panY: mazePan.y,
+      };
+      setMazeDragging(true);
     };
     const onMouseMove = (event: MouseEvent) => {
       if (!mazeDragRef.current) return;
@@ -850,11 +857,11 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       mazeDragRef.current = null;
       setMazeDragging(false);
     };
-    window.addEventListener("mousedown", onMiddleDown);
+    window.addEventListener("mousedown", onMiddleDown, true);
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", onMouseUp);
     return () => {
-      window.removeEventListener("mousedown", onMiddleDown);
+      window.removeEventListener("mousedown", onMiddleDown, true);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", onMouseUp);
     };
@@ -1128,7 +1135,17 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
-            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze zoom">Reset</button>
+            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
+            <button
+              type="button"
+              className="maze-fullscreen-submit"
+              disabled={mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt}
+              onClick={submitMazeAttempt}
+              aria-label="Submit attempt"
+              title="Submit attempt"
+            >
+              ✓
+            </button>
             <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>

@@ -129,6 +129,9 @@
 .maze-board-fullscreen{overflow:hidden;cursor:grab;user-select:none;touch-action:none}
 .maze-board-fullscreen.dragging{cursor:grabbing}
 .maze-zoom-label{align-self:center;min-width:48px;text-align:center;color:#d6f25d;font:11px "DM Mono",monospace}
+.maze-board-shell.maze-fullscreen .maze-seed-bar{position:relative}
+.maze-board-shell.maze-fullscreen .maze-fullscreen-submit{margin-left:auto;width:34px;height:34px;background:#d6f25d;color:#111;border:1px solid #d6f25d;border-radius:5px;padding:0;display:grid;place-items:center;cursor:pointer;font-size:18px;font-weight:700}
+.maze-board-shell.maze-fullscreen .maze-fullscreen-submit:disabled{opacity:.35;cursor:not-allowed}
 .maze-seed-bar{display:flex;justify-content:flex-start;align-items:end;gap:8px;margin-bottom:10px}
 .maze-seed-bar label{display:grid;gap:4px;font:10px "DM Mono",monospace;color:#969d92}
 .maze-seed-bar input{width:120px;background:#1b1e1b;border:1px solid #42473e;color:#d6f25d;border-radius:5px;padding:8px}

@@ -27,6 +27,14 @@ all entries. TODO random selection is independent from the main board.
 For board image searches, parenthetical workbook context is removed before
 the provider is called.
 
+Click a board image to open the image picker. It lists the available search
+results and lets you move through them, set the active result, enter a manual
+URL, upload a local image, or crop and zoom the board display. Manual mappings
+are stored in `backend/data/manual_images.json` with the normalized search key
+and selected URL or upload filename. Uploaded files are served from
+`backend/data/uploads`. Set `USE_MANUAL_IMAGES=false` to disable manual
+overrides while retaining the stored mappings.
+
 The backend batch endpoint is:
 
 ```powershell

@@ -1,5 +1,11 @@
 import logging
 import asyncio
+import base64
+import binascii
+import io
+import json
+import re
+import urllib.parse
 from time import perf_counter
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,6 +16,8 @@ import redis.asyncio as redis
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+import httpx
+from PIL import Image, ImageOps
 
 from .cache import ImageCache
 from .config import Settings, get_settings
@@ -19,8 +27,16 @@ from .models import (
     ImageBatchRequest,
     ImageBatchResponse,
     ImageResponse,
+    ImageResult,
     ProviderComparison,
+    CropRequest,
+    SaveImageRequest,
+    ImageOptionsResponse,
+    ManualImageRequest,
+    UploadImageRequest,
+    ImageSelectionRequest,
 )
+from .query import normalize_query
 from .providers import MockImageProvider, ProviderError
 from .providers.ddgs_provider import DDGSProvider
 from .providers.icrawler_provider import ICrawlerProvider
@@ -50,7 +66,46 @@ def create_app(
     settings = settings or get_settings()
     comparison_root = Path(settings.icrawler_data_dir).resolve()
     comparison_root.mkdir(parents=True, exist_ok=True)
+    uploads_root = (Path(__file__).resolve().parents[2] / settings.uploads_dir).resolve()
+    uploads_root.mkdir(parents=True, exist_ok=True)
+    manual_images_path = (
+        Path(__file__).resolve().parents[2] / settings.manual_images_file
+    ).resolve()
+    manual_images_path.parent.mkdir(parents=True, exist_ok=True)
     board_path = (Path(__file__).resolve().parents[2] / settings.board_file).resolve()
+
+    def manual_key(query: str) -> str:
+        search_query = image_query(query) or query
+        return normalize_query(search_query)
+
+    def read_manual_images() -> dict[str, dict[str, Any]]:
+        if not manual_images_path.exists():
+            return {}
+        try:
+            data = json.loads(manual_images_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, json.JSONDecodeError):
+            logger.exception("Could not read manual image mappings")
+            return {}
+
+    def write_manual_images(values: dict[str, dict[str, Any]]) -> None:
+        manual_images_path.write_text(
+            json.dumps(values, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def get_manual_entry(query: str) -> dict[str, Any] | None:
+        entry = read_manual_images().get(manual_key(query))
+        return entry if isinstance(entry, dict) else None
+
+    def crop_from_entry(entry: dict[str, Any] | None) -> dict[str, float] | None:
+        if not entry or not isinstance(entry.get("crop"), dict):
+            return None
+        crop = entry["crop"]
+        required = ("x", "y", "width", "height")
+        if not all(isinstance(crop.get(name), (int, float)) for name in required):
+            return None
+        return {name: float(crop[name]) for name in required}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -71,6 +126,11 @@ def create_app(
         "/comparison-files",
         StaticFiles(directory=str(comparison_root)),
         name="comparison-files",
+    )
+    application.mount(
+        "/uploads",
+        StaticFiles(directory=str(uploads_root)),
+        name="uploads",
     )
     application.add_middleware(
         CORSMiddleware,
@@ -100,6 +160,16 @@ def create_app(
         if not normalized:
             raise HTTPException(status_code=422, detail="Query must not be blank")
         cache: ImageCache = request.app.state.cache
+        manual_entry = get_manual_entry(normalized)
+        if settings.use_manual_images and manual_entry and manual_entry.get("value"):
+            return ImageResponse(
+                query=normalized,
+                cached=False,
+                image_url=str(manual_entry["value"]),
+                thumbnail_url=str(manual_entry["value"]),
+                manual=True,
+                crop=crop_from_entry(manual_entry),
+            )
         cached = await cache.get(normalized)
         if cached:
             logger.info("image_lookup cache_hit provider=%s", settings.image_provider.casefold())
@@ -151,6 +221,17 @@ def create_app(
         async def lookup(query: str):
             async with semaphore:
                 nonlocal cache_hits, cache_misses, provider_failures, provider_duration_ms
+                manual_entry = get_manual_entry(query)
+                if settings.use_manual_images and manual_entry and manual_entry.get("value"):
+                    response = ImageResponse(
+                        query=query,
+                        cached=False,
+                        image_url=str(manual_entry["value"]),
+                        thumbnail_url=str(manual_entry["value"]),
+                        manual=True,
+                        crop=crop_from_entry(manual_entry),
+                    )
+                    return query, response
                 cached = await app_request.app.state.cache.get(query)
                 if cached:
                     cache_hits += 1
@@ -196,6 +277,302 @@ def create_app(
                 for original, search_query in query_map.items()
             },
         )
+
+    @application.get("/api/v1/images/options", response_model=ImageOptionsResponse)
+    async def image_options(request: Request, q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH), limit: int = Query(20, ge=1, le=100)):
+        query = q.strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="Query must not be blank")
+
+        manual_entry = get_manual_entry(query)
+        active = None
+        if settings.use_manual_images and manual_entry and manual_entry.get("value"):
+            value = str(manual_entry["value"])
+            active = ImageResponse(
+                query=query,
+                cached=False,
+                image_url=value,
+                thumbnail_url=value,
+                manual=True,
+                crop=crop_from_entry(manual_entry),
+            )
+        else:
+            cached = await request.app.state.cache.get(query)
+            if cached:
+                active = ImageResponse(
+                    query=query,
+                    cached=True,
+                    **cached.model_dump(exclude={"normalized_query", "cached_at"}),
+                )
+            if not active:
+                try:
+                    live = await request.app.state.provider.search_images(query)
+                    if live:
+                        active = ImageResponse(query=query, cached=False, **live.model_dump())
+                except (ProviderError, ValueError, TimeoutError):
+                    active = None
+
+        results: list[ComparisonResult] = []
+        try:
+            search_provider = DDGSProvider(
+                settings.ddgs_result_count,
+                settings.provider_timeout_seconds,
+            )
+            found = await search_provider.search_comparison(query, limit)
+            results = found
+        except (ProviderError, ValueError, TimeoutError):
+            logger.warning("Could not load image options for query=%s", query)
+
+        if manual_entry and manual_entry.get("value"):
+            value = str(manual_entry["value"])
+            if not any(result.image_url == value for result in results):
+                results.insert(
+                    0,
+                    ComparisonResult(
+                        provider="manual",
+                        title="Manual image",
+                        image_url=value,
+                        thumbnail_url=value,
+                    ),
+                )
+        if active and not any(
+            result.image_url == active.image_url
+            or result.thumbnail_url == active.image_url
+            for result in results
+        ):
+            results.insert(
+                0,
+                ComparisonResult(
+                    provider="active",
+                    title=active.title or "Active image",
+                    image_url=active.image_url,
+                    thumbnail_url=active.thumbnail_url,
+                ),
+            )
+        return ImageOptionsResponse(query=query, active=active, results=results)
+
+    @application.post("/api/v1/images/select")
+    async def select_image(payload: ImageSelectionRequest, request: Request):
+        query = payload.query.strip()
+        if not query or not payload.image_url:
+            raise HTTPException(status_code=422, detail="Query and image URL are required")
+        image_url = payload.image_url
+        if not (
+            image_url.startswith("http://")
+            or image_url.startswith("https://")
+            or image_url.startswith("/uploads/")
+        ):
+            raise HTTPException(status_code=422, detail="Image URL is not allowed")
+        result = ImageResult(
+            image_url=image_url,
+            thumbnail_url=payload.thumbnail_url or image_url,
+            title=payload.title,
+        )
+        entry = get_manual_entry(query)
+        crop = crop_from_entry(entry)
+        if crop:
+            result.crop = crop
+        await request.app.state.cache.put(query, result)
+        return {"status": "selected", "query": query, "image_url": image_url}
+
+    @application.post("/api/v1/images/manual")
+    async def set_manual_image(payload: ManualImageRequest, request: Request):
+        if not settings.use_manual_images:
+            raise HTTPException(status_code=409, detail="Manual images are disabled")
+        query = payload.query.strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="Query must not be blank")
+        image_url = payload.image_url.strip()
+        if not (
+            image_url.startswith("http://")
+            or image_url.startswith("https://")
+            or image_url.startswith("/uploads/")
+        ):
+            raise HTTPException(status_code=422, detail="Image URL is not allowed")
+        values = read_manual_images()
+        entry = values.get(manual_key(query), {})
+        entry.update({"value": image_url, "manual": True})
+        values[manual_key(query)] = entry
+        write_manual_images(values)
+        await request.app.state.cache.put(
+            query,
+            ImageResult(
+                image_url=image_url,
+                thumbnail_url=image_url,
+                manual=True,
+                crop=crop_from_entry(entry),
+            ),
+        )
+        return {"status": "saved", "query": query, "image_url": image_url}
+
+    @application.post("/api/v1/images/upload")
+    async def upload_manual_image(payload: UploadImageRequest, request: Request):
+        if not settings.use_manual_images:
+            raise HTTPException(status_code=409, detail="Manual images are disabled")
+        query = payload.query.strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="Query must not be blank")
+        safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", payload.filename).strip("._")
+        extension = Path(safe_name).suffix.casefold()
+        if extension not in {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"}:
+            raise HTTPException(status_code=422, detail="Unsupported image type")
+        try:
+            content = base64.b64decode(payload.content_base64, validate=True)
+        except (ValueError, binascii.Error):
+            raise HTTPException(status_code=422, detail="Invalid base64 image")
+        if len(content) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Image exceeds 10 MB")
+
+        slug = re.sub(r"[^A-Za-z0-9_-]+", "_", image_query(query)).strip("_").lower()[:60]
+        if not slug:
+            slug = "image"
+        existing = [
+            path for path in uploads_root.iterdir()
+            if path.is_file() and path.stem.startswith(f"{slug}_")
+        ]
+        next_number = len(existing) + 1
+        filename = f"{slug}_{next_number:02d}{extension}"
+        (uploads_root / filename).write_bytes(content)
+        image_url = f"/uploads/{urllib.parse.quote(filename)}"
+
+        values = read_manual_images()
+        entry = values.get(manual_key(query), {})
+        entry.update({"value": image_url, "manual": True})
+        values[manual_key(query)] = entry
+        write_manual_images(values)
+        await request.app.state.cache.put(
+            query,
+            ImageResult(
+                image_url=image_url,
+                thumbnail_url=image_url,
+                manual=True,
+                crop=crop_from_entry(entry),
+            ),
+        )
+        return {"status": "uploaded", "query": query, "image_url": image_url}
+
+    @application.post("/api/v1/images/crop")
+    async def crop_image(payload: CropRequest, request: Request):
+        query = payload.query.strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="Query must not be blank")
+        crop = payload.crop
+        if set(crop) != {"x", "y", "width", "height"}:
+            raise HTTPException(status_code=422, detail="Invalid crop coordinates")
+        normalized_crop = {
+            name: min(1.0, max(0.0, float(value)))
+            for name, value in crop.items()
+        }
+        size = min(normalized_crop["width"], normalized_crop["height"])
+        normalized_crop["width"] = size
+        normalized_crop["height"] = size
+        normalized_crop["x"] = min(normalized_crop["x"], 1.0 - size)
+        normalized_crop["y"] = min(normalized_crop["y"], 1.0 - size)
+        if (
+            normalized_crop["width"] <= 0
+            or normalized_crop["height"] <= 0
+            or normalized_crop["x"] + normalized_crop["width"] > 1.01
+            or normalized_crop["y"] + normalized_crop["height"] > 1.01
+        ):
+            raise HTTPException(status_code=422, detail="Invalid crop bounds")
+
+        values = read_manual_images()
+        entry = values.get(manual_key(query), {})
+        entry["crop"] = normalized_crop
+        if payload.image_url:
+            entry.setdefault("value", payload.image_url)
+        values[manual_key(query)] = entry
+        write_manual_images(values)
+
+        cached = await request.app.state.cache.get(query)
+        if cached:
+            await request.app.state.cache.put(
+                query,
+                ImageResult(**{**cached.model_dump(exclude={"normalized_query", "cached_at"}), "crop": normalized_crop}),
+            )
+        return {"status": "saved", "query": query, "crop": normalized_crop}
+
+    @application.post("/api/v1/images/save")
+    async def save_image(payload: SaveImageRequest, request: Request):
+        query = payload.query.strip()
+        if not query or not payload.image_url:
+            raise HTTPException(status_code=422, detail="Query and image URL are required")
+
+        image_url = payload.image_url
+        saved_url = image_url
+        saved_crop = None
+
+        if payload.crop_enabled:
+            source_bytes = None
+            if image_url.startswith("/uploads/"):
+                source_path = (uploads_root / Path(image_url).name).resolve()
+                if source_path.parent != uploads_root or not source_path.is_file():
+                    raise HTTPException(status_code=404, detail="Uploaded image was not found")
+                source_bytes = source_path.read_bytes()
+            elif image_url.startswith("/comparison-files/"):
+                relative = image_url[len("/comparison-files/"):].replace("/", "\\")
+                source_path = (comparison_root / relative).resolve()
+                if comparison_root not in source_path.parents or not source_path.is_file():
+                    raise HTTPException(status_code=404, detail="Local image was not found")
+                source_bytes = source_path.read_bytes()
+            elif image_url.startswith("http://") or image_url.startswith("https://"):
+                try:
+                    async with httpx.AsyncClient(follow_redirects=True, timeout=15) as client:
+                        upstream = await client.get(image_url)
+                        upstream.raise_for_status()
+                        source_bytes = upstream.content
+                except httpx.HTTPError:
+                    raise HTTPException(status_code=502, detail="Could not download image for cropping")
+            else:
+                raise HTTPException(status_code=422, detail="Image URL is not allowed")
+
+            try:
+                with Image.open(io.BytesIO(source_bytes)) as opened:
+                    image = ImageOps.exif_transpose(opened).convert("RGB")
+            except (OSError, ValueError):
+                raise HTTPException(status_code=422, detail="Image format could not be read")
+
+            center_x = min(1.0, max(0.0, float(payload.center_x)))
+            center_y = min(1.0, max(0.0, float(payload.center_y)))
+            zoom = min(3.0, max(0.25, float(payload.zoom)))
+            source_size = int(min(image.width, image.height) * min(1.0, 0.6 / zoom))
+            source_size = min(source_size, image.width, image.height)
+            left = int(center_x * image.width - source_size / 2)
+            top = int(center_y * image.height - source_size / 2)
+            left = min(max(left, 0), max(0, image.width - source_size))
+            top = min(max(top, 0), max(0, image.height - source_size))
+
+            cropped = image.crop((left, top, left + source_size, top + source_size))
+            slug = re.sub(r"[^A-Za-z0-9_-]+", "_", image_query(query)).strip("_").lower()[:60] or "image"
+            existing = [
+                path for path in uploads_root.iterdir()
+                if path.is_file() and path.stem.startswith(f"{slug}_crop")
+            ]
+            filename = f"{slug}_crop_{len(existing) + 1:02d}.jpg"
+            cropped.save(uploads_root / filename, format="JPEG", quality=92)
+            saved_url = f"/uploads/{urllib.parse.quote(filename)}"
+            saved_crop = {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}
+
+        values = read_manual_images()
+        entry = values.get(manual_key(query), {})
+        entry.update({"value": saved_url, "manual": True})
+        if saved_crop:
+            entry["crop"] = saved_crop
+        else:
+            entry.pop("crop", None)
+        values[manual_key(query)] = entry
+        write_manual_images(values)
+
+        await request.app.state.cache.put(
+            query,
+            ImageResult(
+                image_url=saved_url,
+                thumbnail_url=saved_url,
+                manual=True,
+                crop=saved_crop,
+            ),
+        )
+        return {"status": "saved", "query": query, "image_url": saved_url, "crop": saved_crop}
 
     @application.get("/api/v1/board", response_model=BoardResponse)
     async def board():

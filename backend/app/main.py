@@ -24,6 +24,8 @@ from .config import Settings, get_settings
 from .board import load_board
 from .models import (
     BoardResponse,
+    ComparisonResult,
+    CropRect,
     ImageBatchRequest,
     ImageBatchResponse,
     ImageResponse,
@@ -45,6 +47,15 @@ from .query import image_query
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
 MAX_QUERY_LENGTH = 500
+
+
+def square_crop_box(crop: CropRect, width: int, height: int) -> tuple[int, int, int]:
+    """Return (left, top, side) in source pixels for a normalised crop, kept inside the image."""
+    side = round(min(crop.width * width, crop.height * height))
+    side = max(1, min(side, width, height))
+    left = min(max(round(crop.x * width), 0), width - side)
+    top = min(max(round(crop.y * height), 0), height - side)
+    return left, top, side
 
 
 def make_provider(settings: Settings):
@@ -96,7 +107,14 @@ def create_app(
 
     def get_manual_entry(query: str) -> dict[str, Any] | None:
         entry = read_manual_images().get(manual_key(query))
-        return entry if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            return None
+        value = entry.get("value")
+        if isinstance(value, str) and value.startswith("/uploads/"):
+            uploaded_path = (uploads_root / Path(value).name).resolve()
+            if uploaded_path.parent != uploads_root or not uploaded_path.is_file():
+                return None
+        return entry
 
     def crop_from_entry(entry: dict[str, Any] | None) -> dict[str, float] | None:
         if not entry or not isinstance(entry.get("crop"), dict):
@@ -516,13 +534,42 @@ def create_app(
                     raise HTTPException(status_code=404, detail="Local image was not found")
                 source_bytes = source_path.read_bytes()
             elif image_url.startswith("http://") or image_url.startswith("https://"):
-                try:
-                    async with httpx.AsyncClient(follow_redirects=True, timeout=15) as client:
-                        upstream = await client.get(image_url)
-                        upstream.raise_for_status()
-                        source_bytes = upstream.content
-                except httpx.HTTPError:
-                    raise HTTPException(status_code=502, detail="Could not download image for cropping")
+                candidates = [image_url]
+                if payload.fallback_url and payload.fallback_url not in candidates:
+                    candidates.append(payload.fallback_url)
+                failed_statuses = []
+                async with httpx.AsyncClient(
+                    follow_redirects=True,
+                    timeout=20,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                ) as client:
+                    for candidate in candidates:
+                        if not candidate.startswith(("http://", "https://")):
+                            continue
+                        try:
+                            upstream = await client.get(candidate)
+                            upstream.raise_for_status()
+                            if not upstream.content:
+                                continue
+                            source_bytes = upstream.content
+                            break
+                        except httpx.HTTPError as exc:
+                            failed_statuses.append(
+                                f"{candidate[:120]} ({getattr(exc.response, 'status_code', type(exc).__name__)})"
+                                if getattr(exc, "response", None)
+                                else f"{candidate[:120]} ({type(exc).__name__})"
+                            )
+                            logger.warning("crop_download_failed url=%s error=%s", candidate[:120], type(exc).__name__)
+                if source_bytes is None:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Could not download image for cropping: "
+                        + ("; ".join(failed_statuses) if failed_statuses else "all image sources failed"),
+                    )
             else:
                 raise HTTPException(status_code=422, detail="Image URL is not allowed")
 
@@ -532,26 +579,29 @@ def create_app(
             except (OSError, ValueError):
                 raise HTTPException(status_code=422, detail="Image format could not be read")
 
-            center_x = min(1.0, max(0.0, float(payload.center_x)))
-            center_y = min(1.0, max(0.0, float(payload.center_y)))
-            zoom = min(3.0, max(0.25, float(payload.zoom)))
-            source_size = int(min(image.width, image.height) * min(1.0, 0.6 / zoom))
-            source_size = min(source_size, image.width, image.height)
-            left = int(center_x * image.width - source_size / 2)
-            top = int(center_y * image.height - source_size / 2)
-            left = min(max(left, 0), max(0, image.width - source_size))
-            top = min(max(top, 0), max(0, image.height - source_size))
+            if payload.crop is not None:
+                left, top, source_size = square_crop_box(payload.crop, image.width, image.height)
+            else:  # legacy centre/zoom request
+                center_x = min(1.0, max(0.0, float(payload.center_x)))
+                center_y = min(1.0, max(0.0, float(payload.center_y)))
+                zoom = min(3.0, max(0.25, float(payload.zoom)))
+                source_size = int(min(image.width, image.height) * min(1.0, 0.6 / zoom))
+                source_size = min(source_size, image.width, image.height)
+                left = int(center_x * image.width - source_size / 2)
+                top = int(center_y * image.height - source_size / 2)
+                left = min(max(left, 0), max(0, image.width - source_size))
+                top = min(max(top, 0), max(0, image.height - source_size))
 
             cropped = image.crop((left, top, left + source_size, top + source_size))
             slug = re.sub(r"[^A-Za-z0-9_-]+", "_", image_query(query)).strip("_").lower()[:60] or "image"
-            existing = [
-                path for path in uploads_root.iterdir()
-                if path.is_file() and path.stem.startswith(f"{slug}_crop")
+            used = [
+                int(match.group(1)) for path in uploads_root.iterdir()
+                if (match := re.fullmatch(rf"{re.escape(slug)}_crop_(\d+)", path.stem))
             ]
-            filename = f"{slug}_crop_{len(existing) + 1:02d}.jpg"
+            filename = f"{slug}_crop_{max(used, default=0) + 1:02d}.jpg"
             cropped.save(uploads_root / filename, format="JPEG", quality=92)
             saved_url = f"/uploads/{urllib.parse.quote(filename)}"
-            saved_crop = {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}
+            saved_crop = None
 
         values = read_manual_images()
         entry = values.get(manual_key(query), {})

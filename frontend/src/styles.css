@@ -10,7 +10,7 @@
 .image-modal-body{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;padding:18px}
 .image-modal-preview{min-width:0}
 .crop-workspace{position:relative;height:min(68vh,680px);overflow:hidden;border:1px solid #30352e;border-radius:6px;display:grid;place-items:center;background-color:#181a18;background-image:linear-gradient(45deg,#242824 25%,transparent 25%),linear-gradient(-45deg,#242824 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#242824 75%),linear-gradient(-45deg,transparent 75%,#242824 75%);background-size:20px 20px;background-position:0 0,0 10px,10px -10px,-10px 0}
-.modal-image{width:100%;height:100%;object-fit:contain;transition:transform .12s}
+.modal-image{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .modal-empty{height:min(68vh,680px);display:grid;place-items:center;color:#92978e;background:#20231f}
 .modal-empty{display:flex;flex-direction:column;gap:12px}
 .modal-loading{position:absolute;z-index:4;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;color:#d6f25d;font:12px "DM Mono",monospace;background:#181a18cc}

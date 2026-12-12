@@ -295,6 +295,32 @@ def test_manual_upload_is_stored_under_search_key(tmp_path):
     assert body["image_url"].startswith("/uploads/rebecca_")
 
 
+def test_missing_manual_upload_file_is_ignored(tmp_path):
+    manual_path = tmp_path / "manual_images.json"
+    manual_path.write_text(
+        '{"rebecca": {"value": "/uploads/missing.jpg", "manual": true}}',
+        encoding="utf-8",
+    )
+    settings = Settings(
+        manual_images_file=str(manual_path),
+        uploads_dir=str(tmp_path / "uploads"),
+        use_manual_images=True,
+    )
+    application = create_app(
+        settings=settings,
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/images",
+            json={"queries": ["Rebecca"]},
+        )
+    assert response.status_code == 200
+    result = response.json()["results"]["Rebecca"]
+    assert result["manual"] is False
+
+
 def test_save_crop_creates_cropped_upload(tmp_path):
     settings = Settings(
         manual_images_file=str(tmp_path / "manual_images.json"),

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     board_file: str = "docs/diamond_tier_list.xlsx"
     provider_timeout_seconds: float = Field(default=8, gt=0)
     cors_origins: str = "http://localhost:5173"
+    use_manual_images: bool = True
+    manual_images_file: str = "data/manual_images.json"
+    uploads_dir: str = "data/uploads"
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",
         extra="ignore",

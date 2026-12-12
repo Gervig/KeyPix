@@ -1,4 +1,9 @@
 from fastapi.testclient import TestClient
+import base64
+import io
+from pathlib import Path
+
+from PIL import Image
 
 from app.models import ImageResult
 from app.main import create_app
@@ -226,3 +231,148 @@ def test_batch_lookup_preserves_thumbnail_url():
         response = client.post("/api/v1/images", json={"queries": ["character"]})
     assert response.status_code == 200
     assert response.json()["results"]["character"]["thumbnail_url"] == "https://example.com/thumb.jpg"
+
+
+def test_manual_image_override_and_crop(tmp_path):
+    settings = Settings(
+        manual_images_file=str(tmp_path / "manual_images.json"),
+        uploads_dir=str(tmp_path / "uploads"),
+        use_manual_images=True,
+    )
+    application = create_app(
+        settings=settings,
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
+    with TestClient(application) as client:
+        manual = client.post(
+            "/api/v1/images/manual",
+            json={
+                "query": "Rebecca",
+                "image_url": "https://example.com/rebecca.jpg",
+            },
+        )
+        assert manual.status_code == 200
+        crop = client.post(
+            "/api/v1/images/crop",
+            json={
+                "query": "Rebecca",
+                "image_url": "https://example.com/rebecca.jpg",
+                "crop": {"x": 0.2, "y": 0.1, "width": 0.5, "height": 0.5},
+            },
+        )
+        assert crop.status_code == 200
+        batch = client.post("/api/v1/images", json={"queries": ["Rebecca"]})
+        assert batch.status_code == 200
+        result = batch.json()["results"]["Rebecca"]
+        assert result["image_url"] == "https://example.com/rebecca.jpg"
+        assert result["manual"] is True
+        assert result["crop"]["width"] == 0.5
+
+
+def test_manual_upload_is_stored_under_search_key(tmp_path):
+    settings = Settings(
+        manual_images_file=str(tmp_path / "manual_images.json"),
+        uploads_dir=str(tmp_path / "uploads"),
+        use_manual_images=True,
+    )
+    application = create_app(
+        settings=settings,
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/images/upload",
+            json={
+                "query": "Rebecca",
+                "filename": "rebecca.png",
+                "content_base64": "aGVsbG8=",
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["image_url"].startswith("/uploads/rebecca_")
+
+
+def test_save_crop_creates_cropped_upload(tmp_path):
+    settings = Settings(
+        manual_images_file=str(tmp_path / "manual_images.json"),
+        uploads_dir=str(tmp_path / "uploads"),
+        use_manual_images=True,
+    )
+    application = create_app(
+        settings=settings,
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
+    output = io.BytesIO()
+    Image.new("RGB", (100, 100), "blue").save(output, format="PNG")
+    encoded = base64.b64encode(output.getvalue()).decode("ascii")
+
+    with TestClient(application) as client:
+        upload = client.post(
+            "/api/v1/images/upload",
+            json={
+                "query": "Rebecca",
+                "filename": "rebecca.png",
+                "content_base64": encoded,
+            },
+        )
+        assert upload.status_code == 200
+        uploaded_url = upload.json()["image_url"]
+        saved = client.post(
+            "/api/v1/images/save",
+            json={
+                "query": "Rebecca",
+                "image_url": uploaded_url,
+                "crop_enabled": True,
+                "crop": {"x": 0.2, "y": 0.2, "width": 0.6, "height": 0.6},
+            },
+        )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert body["image_url"].startswith("/uploads/rebecca_crop_")
+
+
+def test_save_crop_uses_requested_vertical_position(tmp_path):
+    settings = Settings(
+        manual_images_file=str(tmp_path / "manual_images.json"),
+        uploads_dir=str(tmp_path / "uploads"),
+        use_manual_images=True,
+    )
+    application = create_app(
+        settings=settings,
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
+    source = Image.new("RGB", (100, 100), "white")
+    pixels = source.load()
+    for y in range(100):
+        for x in range(100):
+            pixels[x, y] = (255, 0, 0) if y < 50 else (0, 0, 255)
+    output = io.BytesIO()
+    source.save(output, format="PNG")
+    encoded = base64.b64encode(output.getvalue()).decode("ascii")
+
+    with TestClient(application) as client:
+        upload = client.post(
+            "/api/v1/images/upload",
+            json={"query": "position", "filename": "position.png", "content_base64": encoded},
+        )
+        uploaded_url = upload.json()["image_url"]
+        upper = client.post(
+            "/api/v1/images/save",
+            json={
+                "query": "position",
+                "image_url": uploaded_url,
+                "crop_enabled": True,
+                "center_x": 0.5,
+                "center_y": 0.25,
+                "zoom": 1,
+            },
+        )
+        upper_url = upper.json()["image_url"]
+        upper_path = (tmp_path / "uploads" / Path(upper_url).name).resolve()
+        upper_crop = Image.open(upper_path)
+        assert upper_crop.getpixel((20, 20))[0] > 200

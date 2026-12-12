@@ -2,7 +2,8 @@ import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
-type ImageResult = { image_url: string; thumbnail_url?: string; title?: string };
+type ImageCrop = { x: number; y: number; width: number; height: number };
+type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
 type BoardData = { grid: string[][]; todos: string[] };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 type Comparison = { provider: string; results: Result[]; error?: string };
@@ -34,6 +35,7 @@ function App() {
 function Board() {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
+  const [modalName, setModalName] = useState<string | null>(null);
   const [randomCount, setRandomCount] = useState(12);
   const [selected, setSelected] = useState<number[]>([]);
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
@@ -133,31 +135,357 @@ function Board() {
   const selectedNames = selected.map((index) => cells[index]);
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A 20 × 20 board seeded from the tier-list workbook. T20 is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
-    {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((name, index) => <div className="selection-item" key={`${name}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={name} image={images[name]} selected /></div>)}</div></section>}
+    {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((name, index) => <div className="selection-item" key={`${name}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={name} image={images[name]} selected onOpen={setModalName} /></div>)}</div></section>}
     <div className="board-label"><span>FULL BOARD · 400 CELLS</span><span>TOP CORNER = T20</span></div>
-    <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} />
-    <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((name, index) => <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={todoSelected.includes(index)} />)}</div></section>
+    <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} onOpen={setModalName} />
+    <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((name, index) => <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={todoSelected.includes(index)} onOpen={setModalName} />)}</div></section>
+    {modalName && <ImageModal name={modalName} onClose={() => setModalName(null)} onChanged={(image) => setImages((current) => ({ ...current, [modalName]: image }))} />}
   </section>;
 }
 
-function DiamondGrid({ rows, images, highlighted }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[] }) {
+function DiamondGrid({ rows, images, highlighted, onOpen }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[]; onOpen: (name: string) => void }) {
   let cellIndex = 0;
-  return <div className="diamond-stage"><div className="diamond-grid">{rows.map((row, rowIndex) => <div className="diamond-row" key={rowIndex}>{row.map((name) => { const index = cellIndex; cellIndex += 1; return <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={Boolean(name) && highlighted.includes(name)} />; })}</div>)}</div></div>;
+  return <div className="diamond-stage"><div className="diamond-grid">{rows.map((row, rowIndex) => <div className="diamond-row" key={rowIndex}>{row.map((name) => { const index = cellIndex; cellIndex += 1; return <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={Boolean(name) && highlighted.includes(name)} onOpen={onOpen} />; })}</div>)}</div></div>;
 }
 
-function Cell({ name, image, selected }: { name: string; image?: ImageResult | null; selected: boolean }) {
+function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
   const source = image?.thumbnail_url || image?.image_url;
-  return <div className={`cell ${selected ? "selected" : ""}`} title={name}>
-    {source ? <RemoteImage source={source} alt="" className="cell-image" /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
+  const crop = image?.crop;
+  const zoom = crop ? 1 + ((crop.width + crop.height) / 2) * 0.35 : 1;
+  const position = crop ? `${(crop.x + crop.width / 2) * 100}% ${(crop.y + crop.height / 2) * 100}%` : "50% 50%";
+  return <button type="button" className={`cell ${selected ? "selected" : ""}`} title={`Open ${name}`} onClick={() => onOpen(name)}>
+    {source ? <RemoteImage source={source} alt="" className="cell-image" style={{ objectPosition: position, transform: `scale(${zoom})` }} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
     <span>{name}</span>{selected && <b>★</b>}
-  </div>;
+  </button>;
 }
 
-function RemoteImage({ source, alt, className }: { source: string; alt: string; className: string }) {
+function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensions }: { source: string; alt: string; className: string; style?: React.CSSProperties; onLoad?: (naturalWidth: number, naturalHeight: number) => void; onError?: () => void; onDimensions?: (naturalWidth: number, naturalHeight: number) => void }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [source]);
   if (failed) return <div className={`${className} image-fallback`} role="img" aria-label="Image unavailable">Image unavailable</div>;
-  return <img className={className} src={source} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
+  return <img
+    className={className}
+    src={source}
+    alt={alt}
+    draggable={false}
+    loading="lazy"
+    onLoad={(event) => {
+      const image = event.currentTarget;
+      onLoad?.(image.naturalWidth, image.naturalHeight);
+      onDimensions?.(image.naturalWidth, image.naturalHeight);
+    }}
+    onError={() => { setFailed(true); onError?.(); }}
+    style={style}
+  />;
+}
+
+function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () => void; onChanged: (image: ImageResult) => void }) {
+  type Options = { active: ImageResult | null; results: Result[] };
+  const [options, setOptions] = useState<Options>({ active: null, results: [] });
+  const [index, setIndex] = useState(0);
+  const [manualUrl, setManualUrl] = useState("");
+  const [cropEnabled, setCropEnabled] = useState(false);
+  const [crop, setCrop] = useState<ImageCrop>({ x: 0.2, y: 0.2, width: 0.6, height: 0.6 });
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragStart, setDragStart] = useState<{ pointerX: number; pointerY: number; panX: number; panY: number } | null>(null);
+  const [cropSize, setCropSize] = useState(300);
+  const workspaceRef = useRef<HTMLDivElement | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(true);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
+  const [saveStatus, setSaveStatus] = useState("");
+  const result = options.results[index];
+  let preview = result?.local_path
+    ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
+    : result?.image_url || result?.thumbnail_url || options.active?.image_url;
+  if (preview?.startsWith("/")) preview = `${API}${preview}`;
+
+  useEffect(() => {
+    fetchJson<Options>(`options:${name}`, `${API}/api/v1/images/options?q=${encodeURIComponent(name)}&limit=20`)
+      .then((data) => {
+        setOptions(data);
+        setPan({ x: 0, y: 0 });
+        setNaturalSize(null);
+        setPreviewLoading(Boolean(
+          data.active
+          || data.results.some((result) => result.image_url || result.thumbnail_url || result.local_path)
+        ));
+        if (data.active?.crop) setCrop(data.active.crop);
+        const activeIndex = data.results.findIndex((result) =>
+          result.image_url === data.active?.image_url
+          || result.thumbnail_url === data.active?.image_url
+        );
+        setIndex(activeIndex >= 0 ? activeIndex : 0);
+      })
+      .catch(() => {
+        setOptions({ active: null, results: [] });
+        setPreviewLoading(false);
+      });
+  }, [name]);
+
+  useEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    const updateSize = () => {
+      const rect = workspace.getBoundingClientRect();
+      setCropSize(Math.min(rect.width, rect.height) * 0.6);
+    };
+    updateSize();
+    const observer = new ResizeObserver(updateSize);
+    observer.observe(workspace);
+    return () => observer.disconnect();
+  }, [cropEnabled, preview]);
+
+
+  async function chooseResult(nextIndex: number) {
+    const next = options.results[nextIndex];
+    if (!next) return;
+    const imageUrl = next.image_url || next.thumbnail_url;
+    if (!imageUrl) return;
+    setIndex(nextIndex);
+    setPan({ x: 0, y: 0 });
+    setNaturalSize(null);
+    setPreviewLoading(true);
+    setSaveStatus("");
+    await fetch(`${API}/api/v1/images/select`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: name, image_url: imageUrl, thumbnail_url: next.thumbnail_url || imageUrl, title: next.title }),
+    }).then((response) => {
+      if (!response.ok) throw new Error("Could not select image");
+      onChanged({ image_url: imageUrl, thumbnail_url: next.thumbnail_url || imageUrl, title: next.title, crop });
+    }).catch(() => undefined);
+  }
+
+  async function saveManualUrl() {
+    const value = manualUrl.trim();
+    if (!value) return;
+    setPreviewLoading(true);
+    const response = await fetch(`${API}/api/v1/images/manual`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: name, image_url: value }),
+    });
+    if (!response.ok) {
+      setPreviewLoading(false);
+      return;
+    }
+    setOptions((current) => ({
+      active: { image_url: value, thumbnail_url: value, manual: true, crop },
+      results: [{ provider: "manual", title: "Manual image", image_url: value, thumbnail_url: value }, ...current.results.filter((item) => item.image_url !== value)],
+    }));
+    setIndex(0);
+    onChanged({ image_url: value, thumbnail_url: value, manual: true, crop });
+  }
+
+  async function uploadFile(file: File | undefined) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || "");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : "";
+      setPreviewLoading(true);
+      const response = await fetch(`${API}/api/v1/images/upload`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: name, filename: file.name, content_base64: base64 }),
+      });
+      if (!response.ok) {
+        setPreviewLoading(false);
+        return;
+      }
+      const saved = await response.json();
+      const value = saved.image_url;
+      const absolute = `${API}${value}`;
+      setOptions((current) => ({
+        active: { image_url: value, thumbnail_url: value, manual: true, crop },
+        results: [{ provider: "manual", title: file.name, image_url: value, thumbnail_url: value }, ...current.results.filter((item) => item.image_url !== value)],
+      }));
+      setIndex(0);
+      onChanged({ image_url: absolute, thumbnail_url: absolute, manual: true, crop });
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function saveCrop() {
+    const imageUrl = preview?.startsWith(API) ? preview.slice(API.length) : preview;
+    if (!imageUrl) return;
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    const rect = workspace.getBoundingClientRect();
+    const minDimension = Math.min(rect.width, rect.height);
+    const visualSize = Math.min(cropSize, minDimension);
+    const width = Math.min(1, visualSize / (minDimension * zoom));
+    const height = width;
+    const x = Math.min(1 - width, Math.max(0, 0.5 - pan.x / (minDimension * zoom) - width / 2));
+    const y = Math.min(1 - height, Math.max(0, 0.5 - pan.y / (minDimension * zoom) - height / 2));
+    const savedCrop = { x, y, width, height };
+    await fetch(`${API}/api/v1/images/crop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: name, image_url: imageUrl, crop: savedCrop }),
+    });
+    setCrop(savedCrop);
+    onChanged({ image_url: options.active?.image_url || imageUrl, thumbnail_url: options.active?.thumbnail_url || imageUrl, crop: savedCrop });
+  }
+
+  async function saveImage() {
+    if (!preview) return;
+    setSaveStatus("");
+    const imageUrl = preview.startsWith(API) ? preview.slice(API.length) : preview;
+    let savedCrop: ImageCrop | undefined;
+    let centerX = 0.5;
+    let centerY = 0.5;
+    if (cropEnabled) {
+      const workspace = workspaceRef.current;
+      if (!workspace) return;
+      const rect = workspace.getBoundingClientRect();
+      if (!naturalSize) return;
+      const baseScale = Math.min(
+        rect.width / naturalSize.width,
+        rect.height / naturalSize.height,
+      );
+      const renderedWidth = naturalSize.width * baseScale * zoom;
+      const renderedHeight = naturalSize.height * baseScale * zoom;
+      centerX = 0.5 - pan.x / renderedWidth;
+      centerY = 0.5 - pan.y / renderedHeight;
+      const size = Math.min(1, 0.6 / zoom);
+      savedCrop = {
+        x: Math.min(1, Math.max(0, centerX)),
+        y: Math.min(1, Math.max(0, centerY)),
+        width: size,
+        height: size,
+      };
+    }
+    const response = await fetch(`${API}/api/v1/images/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query: name,
+        image_url: imageUrl,
+        crop_enabled: cropEnabled,
+        center_x: centerX,
+        center_y: centerY,
+        zoom,
+      }),
+    });
+    if (!response.ok) {
+      setSaveStatus("Could not save image");
+      return;
+    }
+    const saved = await response.json();
+    const absoluteUrl = saved.image_url.startsWith("/")
+      ? `${API}${saved.image_url}`
+      : saved.image_url;
+    setOptions((current) => ({
+      active: {
+        image_url: absoluteUrl,
+        thumbnail_url: absoluteUrl,
+        manual: true,
+        crop: saved.crop || undefined,
+      },
+      results: [
+        { provider: "manual", title: "Saved image", image_url: absoluteUrl, thumbnail_url: absoluteUrl },
+        ...current.results.filter((item) => item.image_url !== absoluteUrl),
+      ],
+    }));
+    setIndex(0);
+    setCrop(saved.crop || { x: 0.2, y: 0.2, width: 0.6, height: 0.6 });
+    onChanged({
+      image_url: absoluteUrl,
+      thumbnail_url: absoluteUrl,
+      manual: true,
+      crop: saved.crop || undefined,
+    });
+    setSaveStatus("New image saved");
+  }
+
+  function startImageDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragStart({
+      pointerX: event.clientX,
+      pointerY: event.clientY,
+      panX: pan.x,
+      panY: pan.y,
+    });
+  }
+
+  function moveImage(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragStart) return;
+    setPan({
+      x: dragStart.panX + event.clientX - dragStart.pointerX,
+      y: dragStart.panY + event.clientY - dragStart.pointerY,
+    });
+  }
+
+  function stopImageDrag(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    setDragStart(null);
+  }
+
+  function cancelCrop() {
+    setCropEnabled(false);
+    setDragStart(null);
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+  }
+
+  function zoomFromWheel(event: React.WheelEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const direction = event.deltaY > 0 ? -0.1 : 0.1;
+    setZoom((current) => Math.min(3, Math.max(0.25, Number((current + direction).toFixed(2)))));
+  }
+
+  return <div className="image-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="image-modal" role="dialog" aria-modal="true" aria-label={`Image options for ${name}`}>
+      <header className="image-modal-header"><div><p className="eyebrow">IMAGE OPTIONS</p><h2>{name}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Close">×</button></header>
+      <div className="image-modal-body">
+        <div className="image-modal-preview">
+          {preview ? <div
+            ref={workspaceRef}
+            className={`crop-workspace ${cropEnabled ? "crop-enabled" : ""}`}
+            onPointerDown={startImageDrag}
+            onPointerMove={moveImage}
+            onPointerUp={stopImageDrag}
+            onPointerCancel={stopImageDrag}
+            onWheel={zoomFromWheel}
+          >
+            {previewLoading && <div className="modal-loading" role="status"><span className="loading-spinner" /><span>Loading image...</span></div>}
+            <RemoteImage
+              key={preview}
+              source={preview}
+              alt={name}
+              className="modal-image"
+              style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, opacity: previewLoading ? 0 : 1 }}
+              onLoad={() => setPreviewLoading(false)}
+              onError={() => setPreviewLoading(false)}
+              onDimensions={(width, height) => setNaturalSize({ width, height })}
+            />
+            {cropEnabled && <div className="crop-box" style={{ width: `${cropSize}px`, height: `${cropSize}px` }} aria-label="Fixed square crop area" />}
+          </div> : previewLoading ? <div className="modal-empty"><span className="loading-spinner" /><span>Loading image...</span></div> : <div className="modal-empty">No image available</div>}
+          <div className="result-navigation">
+            <button type="button" disabled={index <= 0} onClick={() => chooseResult(index - 1)}>← Previous</button>
+            <span>{options.results.length ? `${index + 1} / ${options.results.length}` : "0 / 0"}</span>
+            <button type="button" disabled={index >= options.results.length - 1} onClick={() => chooseResult(index + 1)}>Next →</button>
+          </div>
+        </div>
+        <aside className="image-modal-actions">
+          <button type="button" onClick={saveImage}>Save</button>
+          {saveStatus && <p className={`save-status ${saveStatus === "New image saved" ? "success" : "error"}`} role="status">{saveStatus}</p>}
+          <label>Manual image URL<input value={manualUrl} onChange={(event) => setManualUrl(event.target.value)} placeholder="https://..." /></label>
+          <button type="button" onClick={saveManualUrl}>Use URL</button>
+          <label className="upload-button">Upload image<input type="file" accept="image/*" onChange={(event) => uploadFile(event.target.files?.[0])} /></label>
+          <div className="crop-controls"><button type="button" className={cropEnabled ? "active" : ""} onClick={() => setCropEnabled((current) => !current)}>Crop</button><label>Zoom<input type="range" min=".25" max="3" step=".1" value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /></label></div>
+          {cropEnabled && <div className="crop-actions"><button type="button" onClick={() => { setCrop({ x: 0.2, y: 0.2, width: 0.6, height: 0.6 }); setPan({ x: 0, y: 0 }); setZoom(1); }}>Reset</button><button type="button" onClick={cancelCrop}>Cancel</button></div>}
+          <div className="manual-map"><span>Key</span><code>{name}</code><span>Value</span><code>{result?.provider === "manual" ? "manual override" : "search result"}</code></div>
+        </aside>
+      </div>
+    </section>
+  </div>;
 }
 
 function Comparison() {

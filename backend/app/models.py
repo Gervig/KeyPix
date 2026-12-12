@@ -1,15 +1,17 @@
 from datetime import datetime, timezone
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field
 
 
 class ImageResult(BaseModel):
-    image_url: HttpUrl
-    thumbnail_url: HttpUrl | None = None
-    source_url: HttpUrl | None = None
+    image_url: str
+    thumbnail_url: str | None = None
+    source_url: str | None = None
     title: str | None = None
     width: int | None = None
     height: int | None = None
+    crop: dict[str, float] | None = None
+    manual: bool = False
 
 
 class CachedImage(ImageResult):
@@ -51,6 +53,45 @@ class ImageBatchResponse(BaseModel):
 class BoardResponse(BaseModel):
     grid: list[list[str]]
     todos: list[str]
+
+
+class ImageSelectionRequest(BaseModel):
+    query: str
+    image_url: str
+    thumbnail_url: str | None = None
+    title: str | None = None
+
+
+class ManualImageRequest(BaseModel):
+    query: str
+    image_url: str
+
+
+class UploadImageRequest(BaseModel):
+    query: str
+    filename: str
+    content_base64: str
+
+
+class CropRequest(BaseModel):
+    query: str
+    image_url: str
+    crop: dict[str, float]
+
+
+class SaveImageRequest(BaseModel):
+    query: str
+    image_url: str
+    crop_enabled: bool = False
+    center_x: float = 0.5
+    center_y: float = 0.5
+    zoom: float = 1
+
+
+class ImageOptionsResponse(BaseModel):
+    query: str
+    active: ImageResult | None = None
+    results: list[ComparisonResult] = Field(default_factory=list)
 
 
 def cache_timestamp() -> datetime:

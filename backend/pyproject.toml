@@ -8,6 +8,8 @@ dependencies = [
   "icrawler>=0.6,<1",
   "pydantic-settings>=2.6,<3",
   "redis>=5.2,<6",
+  "httpx>=0.28,<1",
+  "pillow>=11,<13",
   "uvicorn[standard]>=0.32,<1",
 ]
 

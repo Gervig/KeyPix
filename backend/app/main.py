@@ -31,7 +31,6 @@ from .models import (
     ImageBatchResponse,
     ImageResponse,
     ImageResult,
-    ProviderComparison,
     CropRequest,
     SaveImageRequest,
     ImageOptionsResponse,
@@ -631,47 +630,6 @@ def create_app(
             raise HTTPException(status_code=500, detail="Board data is unavailable")
         return BoardResponse(grid=grid, todos=todos)
 
-    @application.get("/api/v1/compare", response_model=list[ProviderComparison])
-    async def compare_images(
-        request: Request,
-        q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH),
-        limit: int = Query(10, ge=1, le=50),
-    ):
-        query = q.strip()
-        if not query:
-            raise HTTPException(status_code=422, detail="Query must not be blank")
-        ddgs = DDGSProvider(
-            settings.ddgs_result_count, settings.provider_timeout_seconds
-        )
-        crawler = ICrawlerProvider(
-            comparison_root, settings.icrawler_result_count, settings.icrawler_timeout_seconds
-        )
-
-        def static_path(result):
-            if result.local_path:
-                result.local_path = "/comparison-files/" + result.local_path.replace(
-                    "\\", "/"
-                )
-            return result
-
-        async def run(provider: str, operation: Any):
-            try:
-                results = await operation()
-                results = [static_path(result) for result in results]
-                return ProviderComparison(provider=provider, results=results)
-            except (ProviderError, ValueError, TimeoutError) as exc:
-                logger.warning("Comparison provider failed: %s", provider)
-                return ProviderComparison(
-                    provider=provider,
-                    error=str(exc)
-                    or "Provider failed or was blocked by the upstream search service",
-                )
-
-        comparisons = await asyncio.gather(
-            run("ddgs", lambda: ddgs.search_comparison(query, limit)),
-            run("icrawler_bing", lambda: crawler.search_comparison("bing", query, limit)),
-        )
-        return comparisons
 
     return application
 

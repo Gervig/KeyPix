@@ -1,12 +1,12 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import { gameConfig } from "./gameConfig";
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
 type BoardData = { grid: string[][]; todos: string[] };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
-type Comparison = { provider: string; results: Result[]; error?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // The API returns saved files as relative "/uploads/..." paths; the browser must load them from the API origin.
 const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
@@ -27,10 +27,10 @@ function fetchJson<T>(key: string, input: RequestInfo | URL, init?: RequestInit)
 }
 
 function App() {
-  const [page, setPage] = useState<"board" | "compare">("board");
+  const [page, setPage] = useState<"board" | "games">("board");
   return <main>
-    <header><button className="brand" onClick={() => setPage("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => setPage("board")}>Grid board</button><button className={page === "compare" ? "active" : ""} onClick={() => setPage("compare")}>Search lab</button></nav></header>
-    {page === "board" ? <Board /> : <Comparison />}
+    <header><button className="brand" onClick={() => setPage("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => setPage("board")}>Grid board</button><button className={page === "games" ? "active" : ""} onClick={() => setPage("games")}>Games</button></nav></header>
+    {page === "board" ? <Board /> : <Games />}
   </main>;
 }
 
@@ -43,6 +43,7 @@ function Board() {
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
   const [boardFullscreen, setBoardFullscreen] = useState(false);
   const [newTodo, setNewTodo] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const boardRequest = useRef(0);
   const imageRequest = useRef(0);
@@ -125,16 +126,35 @@ function Board() {
     }
     return rows;
   }
-  if (!board) return <section className="board-page"><p>{loading ? "Loading board..." : "Could not load the board."}</p></section>;
-  const cells = board.grid.flat();
-  const mainRows = diamondRows(board.grid);
+  const cells = board?.grid.flat() || [];
+  const mainRows = board ? diamondRows(board.grid) : [];
   const selectedNames = selected.map((index) => cells[index]);
+  const searchMatches = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    return cells.filter((name) => name.toLowerCase().includes(query)).slice(0, 80);
+  }, [cells, searchQuery]);
+  if (!board) return <section className="board-page"><p>{loading ? "Loading board..." : "Could not load the board."}</p></section>;
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
     {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((name, index) => <div className="selection-item" key={`${name}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={name} image={images[name]} selected onOpen={setModalName} /></div>)}</div></section>}
     <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} onOpen={setModalName} />
     <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((name, index) => <Cell key={`${name}-${index}`} name={name} image={images[name]} selected={todoSelected.includes(index)} onOpen={setModalName} />)}</div></section>
+    <section className="name-search-section">
+      <div className="section-heading"><div><p className="eyebrow">CARD SEARCH</p><h2>Find a name.</h2></div></div>
+      <input
+        className="name-search-input"
+        value={searchQuery}
+        onChange={(event) => setSearchQuery(event.target.value)}
+        placeholder="Search partial names..."
+        aria-label="Search card names"
+      />
+      {searchQuery.trim() && <p className="name-search-count">{searchMatches.length} match{searchMatches.length === 1 ? "" : "es"}</p>}
+      {searchQuery.trim() && <div className="name-search-grid">
+        {searchMatches.map((name, index) => <div className="name-search-card" key={`${name}-${index}`}><Cell name={name} image={images[name]} selected={false} onOpen={setModalName} /></div>)}
+      </div>}
+    </section>
     {modalName && <ImageModal name={modalName} onClose={() => setModalName(null)} onChanged={(image) => setImages((current) => ({ ...current, [modalName]: image }))} />}
     {boardFullscreen && <BoardFullscreenModal rows={mainRows} images={images} highlighted={selectedNames} onOpen={setModalName} onClose={() => setBoardFullscreen(false)} />}
   </section>;
@@ -740,26 +760,648 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
   </div>;
 }
 
-function Comparison() {
-  const [query, setQuery] = useState(""); const [limit, setLimit] = useState(10); const [groups, setGroups] = useState<Comparison[]>([]); const [loading, setLoading] = useState(false);
-  const compareRequest = useRef<AbortController | null>(null);
-  async function compare(event: React.FormEvent) {
-    event.preventDefault(); if (!query.trim()) return;
-    compareRequest.current?.abort();
-    const controller = new AbortController();
-    compareRequest.current = controller;
-    setLoading(true); setGroups([]);
-    try {
-      const response = await fetch(`${API}/api/v1/compare?q=${encodeURIComponent(query)}&limit=${limit}`, { signal: controller.signal });
-      if (!response.ok) throw new Error(`Request failed with status ${response.status}`);
-      setGroups(await response.json());
-    } catch (error) {
-      if ((error as DOMException).name !== "AbortError") setGroups([]);
-    } finally {
-      if (compareRequest.current === controller) setLoading(false);
+type GameMode = "timed" | "turn";
+type ComboAttempt = { id: number; indexes: number[]; names: string[]; score: number };
+
+function Games() {
+  const [activeGame, setActiveGame] = useState<"combo" | "maze" | null>(null);
+  return <section className="games-page">
+    {activeGame === "combo"
+      ? <ComboPicker onBack={() => setActiveGame(null)} />
+      : activeGame === "maze"
+      ? <MazeRun onBack={() => setActiveGame(null)} />
+      : <>
+        <p className="eyebrow">KEYPIX ARCADE</p>
+        <h1>Pick your <em>game.</em></h1>
+        <div className="game-card-grid">
+          <button type="button" className="game-card" onClick={() => setActiveGame("combo")}><span className="game-card-number">01</span><h2>Combo picker</h2><p>Find context matches and build the highest score.</p><span className="game-card-action">Play combo picker ↗</span></button>
+          <button type="button" className="game-card" onClick={() => setActiveGame("maze")}><span className="game-card-number">02</span><h2>Maze run</h2><p>Plan a 5-move path across the diamond tiers.</p><span className="game-card-action">Play maze run ↗</span></button>
+          <article className="game-card game-card-placeholder"><span className="game-card-number">03</span><h2>Market</h2><p>Coming soon.</p><span className="game-card-action">Placeholder</span></article>
+        </div>
+      </>}
+  </section>;
+}
+
+function cardContext(name: string) {
+  const match = name.match(/\(([^()]*)\)/);
+  return match?.[1]?.trim().toLowerCase() || name.trim().toLowerCase();
+}
+
+type MazeAttempt = { id: number; positions: number[]; score: number };
+type MazeHighscore = { seed: string; score: number };
+type MazeMode = "balanced" | "random";
+
+function MazeRun({ onBack }: { onBack: () => void }) {
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [images, setImages] = useState<Record<string, ImageResult | null>>({});
+  const [mazeMode, setMazeMode] = useState<MazeMode | null>(null);
+  const [seed, setSeed] = useState(() => String(Math.floor(100000 + Math.random() * 900000)));
+  const [gridIndexes, setGridIndexes] = useState<number[]>([]);
+  const [path, setPath] = useState<number[]>([40]);
+  const [usedPositions, setUsedPositions] = useState<Set<number>>(new Set());
+  const [attempts, setAttempts] = useState<MazeAttempt[]>([]);
+  const [mazeHighscores, setMazeHighscores] = useState<MazeHighscore[]>([]);
+  const [mazeComboEffect, setMazeComboEffect] = useState<{ key: number; count: number } | null>(null);
+  const [attemptNumber, setAttemptNumber] = useState(1);
+  const [ended, setEnded] = useState(false);
+  const [mazeFullscreen, setMazeFullscreen] = useState(false);
+  const attemptId = useRef(0);
+  const size = gameConfig.mazeRun.gridSize;
+  const center = Math.floor(size / 2) * size + Math.floor(size / 2);
+
+  useEffect(() => {
+    fetchJson<BoardData>("board", `${API}/api/v1/board`).then(setBoard).catch(() => setBoard(null));
+  }, []);
+
+  useEffect(() => {
+    if (!mazeFullscreen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMazeFullscreen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mazeFullscreen]);
+
+  useEffect(() => {
+    if (!board) return;
+    const queries = board.grid.flat();
+    fetchJson<{ results?: Record<string, ImageResult | null> }>(
+      "maze-images",
+      `${API}/api/v1/images`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) },
+    ).then((response) => setImages(response.results || {})).catch(() => undefined);
+  }, [board]);
+
+  function seededRandom(input: string) {
+    let hash = 2166136261;
+    for (let index = 0; index < input.length; index += 1) {
+      hash ^= input.charCodeAt(index);
+      hash = Math.imul(hash, 16777619);
     }
+    return () => {
+      hash += 0x6D2B79F5;
+      let value = hash;
+      value = Math.imul(value ^ (value >>> 15), value | 1);
+      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    };
   }
-  return <section className="compare-page"><p className="eyebrow">PROVIDER COMPARISON</p><h1>Search lab <em>side by side.</em></h1><form onSubmit={compare} className="compare-form"><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Try “orange cat”..." /><select value={limit} onChange={(event) => setLimit(Number(event.target.value))}>{[5, 10, 20].map((value) => <option key={value}>{value}</option>)}</select><button>{loading ? "Searching..." : "Compare"} →</button></form><div className="comparison">{groups.map((group) => <article className="provider" key={group.provider}><h2>{group.provider}</h2><p>{group.error || `${group.results.length} results`}</p><div className="result-grid">{group.results.map((result, index) => { const source = result.local_path ? `${API}${result.local_path}` : result.thumbnail_url || result.image_url; return source ? <RemoteImage key={index} source={source} alt={result.title || ""} className="comparison-image" /> : <div className="comparison-image image-fallback" key={index}>Image unavailable</div>; })}</div></article>)}</div></section>;
+
+  function mazeCardScore(position: number) {
+    if (!board) return 1;
+    const gridRow = Math.floor(position / size);
+    const gridColumn = position % size;
+    const distance = Math.max(Math.abs(gridRow - 4), Math.abs(gridColumn - 4));
+    const sourceIndex = gridIndexes[position];
+    if (sourceIndex === undefined) return 1;
+    const sourceRow = Math.floor(sourceIndex / board.grid.length);
+    const sourceColumn = sourceIndex % board.grid.length;
+    const tier = (board.grid.length - 1) * 2 - (sourceRow + sourceColumn) + 1;
+    return Math.max(1, 40 - tier);
+  }
+
+  useEffect(() => {
+    if (!board || !mazeMode) return;
+    const random = seededRandom(seed);
+    const boardSize = board.grid.length;
+    const sourceIndexes = Array.from({ length: boardSize * boardSize }, (_, sourceIndex) => {
+      const sourceRow = Math.floor(sourceIndex / boardSize);
+      const sourceColumn = sourceIndex % boardSize;
+      const tier = (boardSize - 1) * 2 - (sourceRow + sourceColumn) + 1;
+      return { sourceIndex, score: Math.max(1, 40 - tier), jitter: random() };
+    });
+    const positions = Array.from({ length: size * size }, (_, position) => {
+      const row = Math.floor(position / size);
+      const column = position % size;
+      return { position, distance: position === center ? 0 : Math.max(Math.abs(row - 4), Math.abs(column - 4)), jitter: random() };
+    }).filter((item) => item.position !== center);
+
+    if (mazeMode === "balanced") {
+      positions.sort((a, b) => a.distance - b.distance || a.jitter - b.jitter);
+    } else {
+      positions.sort((a, b) => a.jitter - b.jitter);
+    }
+
+    for (let index = sourceIndexes.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(random() * (index + 1));
+      [sourceIndexes[index], sourceIndexes[swap]] = [sourceIndexes[swap], sourceIndexes[index]];
+    }
+
+    const cardByPosition = new Map<number, number>();
+    positions.forEach((item) => {
+      const candidates = sourceIndexes
+        .filter((source) => !Array.from(cardByPosition.values()).includes(source.sourceIndex))
+        .sort((a, b) => mazeMode === "random"
+          ? a.jitter - b.jitter
+          : Math.abs(a.score - Math.max(1, Math.round(1 + item.distance * 9))) - Math.abs(b.score - Math.max(1, Math.round(1 + item.distance * 9))) || a.jitter - b.jitter);
+      const candidate = candidates[0];
+      if (candidate) cardByPosition.set(item.position, candidate.sourceIndex);
+    });
+    setGridIndexes(Array.from({ length: size * size }, (_, position) => position === center ? -1 : cardByPosition.get(position) ?? -1));
+    setPath([center]);
+    setUsedPositions(new Set());
+    setAttempts([]);
+    setAttemptNumber(1);
+    setEnded(false);
+  }, [board, seed, mazeMode]);
+
+  function refreshSeed() {
+    setSeed(String(Math.floor(100000 + Math.random() * 900000)));
+  }
+
+  function positionIsAdjacent(from: number, to: number) {
+    const fromRow = Math.floor(from / size);
+    const fromColumn = from % size;
+    const toRow = Math.floor(to / size);
+    const toColumn = to % size;
+    return Math.max(Math.abs(fromRow - toRow), Math.abs(fromColumn - toColumn)) === 1;
+  }
+
+  function mazeSelectionCount(nextPath = path) {
+    const contexts: string[] = [];
+    nextPath.slice(1).forEach((position) => {
+      const sourceIndex = gridIndexes[position];
+      const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
+      if (!name) return;
+      const context = cardContext(name);
+      if (contexts[contexts.length - 1] !== context) contexts.push(context);
+    });
+    return contexts.length;
+  }
+
+  function mazeComboContextCount(nextPath: number[]) {
+    const contexts: string[] = [];
+    nextPath.slice(1).forEach((position) => {
+      const sourceIndex = gridIndexes[position];
+      const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
+      if (name) contexts.push(cardContext(name));
+    });
+    return contexts.length;
+  }
+
+  function playMazeComboEffect(count: number) {
+    setMazeComboEffect({ key: Date.now(), count });
+    window.setTimeout(() => setMazeComboEffect(null), 650);
+    try {
+      const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextClass) return;
+      const context = new AudioContextClass();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const base = 320 + Math.min(count, 6) * 55;
+      oscillator.type = count >= 4 ? "square" : "sine";
+      oscillator.frequency.setValueAtTime(base, context.currentTime);
+      oscillator.frequency.exponentialRampToValueAtTime(base * (1.35 + count * .04), context.currentTime + .12);
+      gain.gain.setValueAtTime(.08, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .18);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + .18);
+      oscillator.onended = () => context.close();
+    } catch {}
+  }
+
+  function selectMazeCard(position: number) {
+    if (ended || usedPositions.has(position)) return;
+    if (position === center) {
+      setPath((currentPath) => currentPath.length > 1 ? currentPath.slice(0, -1) : currentPath);
+      return;
+    }
+    const existingIndex = path.indexOf(position);
+    if (existingIndex >= 0) {
+      setPath((currentPath) => currentPath.length > 1 ? currentPath.slice(0, -1) : currentPath);
+      return;
+    }
+    const current = path[path.length - 1];
+    if (!positionIsAdjacent(current, position)) return;
+    const nextPath = [...path, position];
+    if (mazeSelectionCount(nextPath) > gameConfig.mazeRun.movesPerAttempt) return;
+    const headSource = gridIndexes[current];
+    const nextSource = gridIndexes[position];
+    if (headSource >= 0 && nextSource >= 0) {
+      const headContext = cardContext(cells[headSource]);
+      const nextContext = cardContext(cells[nextSource]);
+      if (headContext === nextContext) {
+        const comboCount = nextPath.slice(1).filter((value) => {
+          const sourceIndex = gridIndexes[value];
+          return sourceIndex >= 0 && cardContext(cells[sourceIndex]) === headContext;
+        }).length;
+        playMazeComboEffect(Math.min(6, comboCount));
+      }
+    }
+    setPath(nextPath);
+  }
+
+  function submitMazeAttempt() {
+    if (mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt || attempts.length >= gameConfig.mazeRun.attemptsPerSeed) return;
+    const cardPositions = path.slice(1);
+    const score = cardPositions.reduce((sum, position) => sum + mazeCardScore(position), 0);
+    const attempt: MazeAttempt = { id: ++attemptId.current, positions: cardPositions, score };
+    const nextAttempts = [...attempts, attempt];
+    setAttempts(nextAttempts);
+    setUsedPositions((current) => {
+      const next = new Set(current);
+      cardPositions.forEach((position) => next.add(position));
+      return next;
+    });
+    setPath([center]);
+    if (attemptNumber >= gameConfig.mazeRun.attemptsPerSeed) {
+      setEnded(true);
+      const totalScore = nextAttempts.reduce((sum, attempt) => sum + attempt.score, 0);
+      setMazeHighscores((current) => [...current, { seed, score: totalScore }].sort((a, b) => b.score - a.score).slice(0, 5));
+    }
+    else setAttemptNumber((current) => current + 1);
+  }
+
+  if (!board) return <section className="maze-page"><p>Loading maze...</p></section>;
+  const cells = board.grid.flat();
+
+  if (!mazeMode) return <section className="maze-page">
+    <button type="button" className="back-button" onClick={onBack}>← All games</button>
+    <p className="eyebrow">MAZE RUN</p>
+    <h1>Choose <em>a mode.</em></h1>
+    <div className="mode-grid">
+      <button type="button" className="mode-card" onClick={() => setMazeMode("balanced")}><span>Balanced</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the center start.</p></button>
+      <button type="button" className="mode-card" onClick={() => setMazeMode("random")}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board.</p></button>
+    </div>
+  </section>;
+
+  return <section className="maze-page">
+    <button type="button" className="back-button" onClick={onBack}>← All games</button>
+    {mazeComboEffect && <div key={mazeComboEffect.key} className={`combo-effect combo-effect-${Math.min(mazeComboEffect.count, 6)}`}>COMBO x{mazeComboEffect.count}</div>}
+    <div className="maze-heading">
+      <div><p className="eyebrow">MAZE RUN</p><h1>Choose <em>your path.</em></h1></div>
+      <div className="maze-attempt-count"><span>Attempt {attemptNumber} / {gameConfig.mazeRun.attemptsPerSeed}</span><strong>{attempts.reduce((sum, attempt) => sum + attempt.score, 0)} pts</strong></div>
+    </div>
+    <div className="maze-layout">
+      <div className={`maze-board-shell ${mazeFullscreen ? "maze-fullscreen" : ""}`}>
+        <div className="maze-seed-bar">
+          <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
+          <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
+          <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
+          {mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(false)} aria-label="Close fullscreen maze board">×</button>}
+        </div>
+        <div className="maze-board">
+          <svg className="maze-lines" viewBox="0 0 900 900" preserveAspectRatio="none" aria-hidden="true">
+            {path.slice(1).map((position, index) => {
+              const from = path[index];
+              const x1 = (from % size * 100) + 50;
+              const y1 = (Math.floor(from / size) * 100) + 50;
+              const x2 = (position % size * 100) + 50;
+              const y2 = (Math.floor(position / size) * 100) + 50;
+              return <line key={`${from}-${position}`} x1={x1} y1={y1} x2={x2} y2={y2} />;
+            })}
+          </svg>
+          {Array.from({ length: size * size }, (_, position) => {
+            const sourceIndex = gridIndexes[position];
+            const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
+            const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+            const isUsed = usedPositions.has(position);
+            const isCurrent = path[path.length - 1] === position;
+            const existingPathCard = path.includes(position);
+            const nextPath = [...path, position];
+            const canMove = position === center
+              || (existingPathCard && !isUsed)
+              || (!isUsed && positionIsAdjacent(path[path.length - 1], position) && mazeSelectionCount(nextPath) <= gameConfig.mazeRun.movesPerAttempt);
+            return <button
+              type="button"
+              key={position}
+              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""}`}
+              disabled={position !== center && (!canMove || isUsed)}
+              onClick={() => selectMazeCard(position)}
+            >
+              {position === center
+                ? <span className="maze-start">START</span>
+                : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
+              {position !== center && name && <span className="maze-card-name">{name}</span>}
+            </button>;
+          })}
+        </div>
+      </div>
+      <aside className="maze-side">
+        <div className="maze-progress"><span>Selections</span><strong>{mazeSelectionCount()} / {gameConfig.mazeRun.movesPerAttempt}</strong></div>
+        <button type="button" className="maze-submit" disabled={mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt} onClick={submitMazeAttempt}>
+          {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"}
+        </button>
+        {ended && <button type="button" className="maze-submit" onClick={() => {
+          setEnded(false);
+          setAttempts([]);
+          setAttemptNumber(1);
+          setPath([center]);
+          setUsedPositions(new Set());
+        }}>Try again ↻</button>}
+      </aside>
+    </div>
+    <div className="maze-results">
+      <section>
+        <p className="eyebrow">ATTEMPTS</p>
+        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt) => <article className="maze-attempt-row" key={attempt.id}>
+          <strong>{attempt.score}</strong>
+          <div>{attempt.positions.map((position) => {
+            const sourceIndex = gridIndexes[position];
+            const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
+            const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+            return <div className="maze-attempt-card" key={position} title={name}>{source ? <RemoteImage source={source} alt={name} className="maze-attempt-card-image" /> : null}</div>;
+          })}</div>
+        </article>)}
+      </section>
+      <aside className="maze-highscores">
+        <p className="eyebrow">SESSION HIGHSCORES</p>
+        {mazeHighscores.length === 0
+          ? <p className="empty-result">No scores yet.</p>
+          : mazeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.seed}-${highscore.score}`}>
+              <span>#{index + 1}</span><strong>{highscore.seed}</strong><b>{highscore.score}</b>
+            </div>)}
+      </aside>
+    </div>
+  </section>;
+}
+
+function ComboPicker({ onBack }: { onBack: () => void }) {
+  const [board, setBoard] = useState<BoardData | null>(null);
+  const [images, setImages] = useState<Record<string, ImageResult | null>>({});
+  const [mode, setMode] = useState<GameMode | null>(null);
+  const [roll, setRoll] = useState<number[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [attempts, setAttempts] = useState<ComboAttempt[]>([]);
+  const [timeLeft, setTimeLeft] = useState<number>(gameConfig.comboPicker.timedDurationSeconds);
+  const [triesLeft, setTriesLeft] = useState<number>(gameConfig.comboPicker.turnAttempts);
+  const [highscores, setHighscores] = useState<Record<GameMode, ComboAttempt[]>>({ timed: [], turn: [] });
+  const [started, setStarted] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [comboEffect, setComboEffect] = useState<{ key: number; count: number } | null>(null);
+  const attemptId = useRef(0);
+
+  useEffect(() => {
+    fetchJson<BoardData>("board", `${API}/api/v1/board`).then(setBoard).catch(() => setBoard(null));
+  }, []);
+
+  useEffect(() => {
+    if (!board) return;
+    const queries = board.grid.flat();
+    fetchJson<{ results?: Record<string, ImageResult | null> }>(
+      "game-images",
+      `${API}/api/v1/images`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) },
+    ).then((response) => setImages(response.results || {})).catch(() => undefined);
+  }, [board]);
+
+  function rollCards() {
+    if (!board) return;
+    const total = board.grid.flat().length;
+    const indexes = Array.from({ length: total }, (_, index) => index);
+    for (let index = indexes.length - 1; index > 0; index -= 1) {
+      const swap = Math.floor(Math.random() * (index + 1));
+      [indexes[index], indexes[swap]] = [indexes[swap], indexes[index]];
+    }
+    setRoll(indexes.slice(0, 12));
+    setSelected([]);
+  }
+
+  function startGame(nextMode: GameMode) {
+    setMode(nextMode);
+    setStarted(true);
+    setEnded(false);
+    setAttempts([]);
+    setTimeLeft(gameConfig.comboPicker.timedDurationSeconds);
+    setTriesLeft(gameConfig.comboPicker.turnAttempts);
+    rollCards();
+  }
+
+  const cells = board?.grid.flat() || [];
+  const size = board?.grid.length || 20;
+
+  function tierForIndex(index: number) {
+    const row = Math.floor(index / size);
+    const column = index % size;
+    const tier = (size - 1) * 2 - (row + column) + 1;
+    return Math.max(1, Math.min((size - 1) * 2 + 1, tier));
+  }
+
+  function cardScore(index: number) {
+    return (size - 1) * 2 + 2 - tierForIndex(index);
+  }
+
+  function groupedAttemptIndexes(indexes: number[]) {
+    const groups = new Map<string, number[]>();
+    indexes.forEach((index) => {
+      const context = cardContext(cells[index]);
+      groups.set(context, [...(groups.get(context) || []), index]);
+    });
+    return Array.from(groups.entries())
+      .map(([context, cardIndexes]) => ({
+        context,
+        indexes: cardIndexes.sort((a, b) => cardScore(b) - cardScore(a)),
+        total: cardIndexes.reduce((sum, index) => sum + cardScore(index), 0),
+      }))
+      .sort((a, b) => b.total - a.total);
+  }
+
+  function uniqueContextCount() {
+    return new Set(selected.map((index) => cardContext(cells[index]))).size;
+  }
+
+  function toggleCard(index: number) {
+    if (ended || (mode === "turn" && triesLeft <= 0)) return;
+    setSelected((current) => {
+      if (current.includes(index)) return current.filter((value) => value !== index);
+      const selectedContexts = new Set(current.map((value) => cardContext(cells[value])));
+      const nextContext = cardContext(cells[index]);
+      if (selectedContexts.size >= gameConfig.comboPicker.selectionsAllowed && !selectedContexts.has(nextContext)) return current;
+      const nextCount = current.filter((value) => cardContext(cells[value]) === nextContext).length + 1;
+      if (nextCount >= 2) playComboEffect(nextCount);
+      return [...current, index];
+    });
+  }
+
+  function playComboEffect(count: number) {
+    setComboEffect({ key: Date.now(), count });
+    window.setTimeout(() => setComboEffect(null), 650);
+    try {
+      const AudioContextClass = window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextClass) return;
+      const context = new AudioContextClass();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const base = 320 + Math.min(count, 6) * 55;
+      oscillator.type = count >= 4 ? "square" : "sine";
+      oscillator.frequency.setValueAtTime(base, context.currentTime);
+      oscillator.frequency.exponentialRampToValueAtTime(base * (1.35 + count * .04), context.currentTime + .12);
+      gain.gain.setValueAtTime(.08, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, context.currentTime + .18);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start();
+      oscillator.stop(context.currentTime + .18);
+      oscillator.onended = () => context.close();
+    } catch {}
+  }
+
+  function cardSelectionAvailable(index: number) {
+    if (ended) return false;
+    if (mode === "turn") return true;
+    const selectedContexts = new Set(selected.map((value) => cardContext(cells[value])));
+    const nextContext = cardContext(cells[index]);
+    return selectedContexts.size < gameConfig.comboPicker.selectionsAllowed || selectedContexts.has(nextContext);
+  }
+
+  function recordAttempt(indexes: number[], names: string[], score: number) {
+    const attempt: ComboAttempt = { id: ++attemptId.current, indexes, names, score };
+    const nextAttempts = [...attempts, attempt].sort((a, b) => b.score - a.score);
+    setAttempts(nextAttempts);
+    return nextAttempts;
+  }
+
+  function submitAttempt() {
+    if (!mode) return;
+    if (mode === "timed") {
+      if (selected.length === 0) {
+        rollCards();
+        return;
+      }
+      const score = selected.reduce((sum, index) => sum + cardScore(index), 0);
+      recordAttempt(selected, selected.map((index) => cells[index]), score);
+      rollCards();
+      return;
+    }
+    if (uniqueContextCount() < gameConfig.comboPicker.selectionsAllowed) return;
+    const score = selected.reduce((sum, index) => sum + cardScore(index), 0);
+    const nextAttempts = recordAttempt(selected, selected.map((index) => cells[index]), score);
+    const remaining = triesLeft - 1;
+    setTriesLeft(remaining);
+    if (remaining <= 0) {
+      setEnded(true);
+      setHighscores((current) => {
+        const next = [...current.turn, nextAttempts[0]].filter((item): item is ComboAttempt => Boolean(item)).sort((a, b) => b.score - a.score).slice(0, 5);
+        return { ...current, turn: next };
+      });
+    }
+    else rollCards();
+  }
+
+  useEffect(() => {
+    if (!started || mode !== "timed" || ended) return;
+    if (timeLeft <= 0) {
+      setEnded(true);
+      setSelected([]);
+      setHighscores((current) => {
+        const bestScore = attempts[0]?.score || 0;
+        if (bestScore <= 0) return current;
+        const next = [...current.timed, attempts[0]].filter((item): item is ComboAttempt => Boolean(item)).sort((a, b) => b.score - a.score).slice(0, 5);
+        return { ...current, timed: next };
+      });
+      return;
+    }
+    const timer = window.setTimeout(() => setTimeLeft((current) => current - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [timeLeft, started, mode, ended, attempts]);
+
+  function tryAgain() {
+    setEnded(false);
+    setAttempts([]);
+    setSelected([]);
+    if (mode === "timed") setTimeLeft(gameConfig.comboPicker.timedDurationSeconds);
+    if (mode === "turn") setTriesLeft(gameConfig.comboPicker.turnAttempts);
+    rollCards();
+  }
+
+  function highscoreWidth() {
+    const maxCards = Math.max(
+      0,
+      ...attempts.map((attempt) => attempt.indexes.length),
+      ...highscores[mode || "timed"].map((attempt) => attempt.indexes.length),
+    );
+    if (maxCards === 0) return 220;
+    return Math.max(220, 34 * maxCards + Math.max(0, maxCards - 1) * 3 + 82);
+  }
+
+  if (!started) return <section className="combo-page">
+    <button type="button" className="back-button" onClick={onBack}>← All games</button>
+    <p className="eyebrow">COMBO PICKER</p>
+    <h1>Choose <em>a mode.</em></h1>
+    <div className="mode-grid">
+      <button type="button" className="mode-card" onClick={() => startGame("timed")}><span>Timed</span><h2>{gameConfig.comboPicker.timedDurationSeconds} seconds</h2><p>Select cards, then roll again. Empty rolls skip the attempt.</p></button>
+      <button type="button" className="mode-card" onClick={() => startGame("turn")}><span>Turn based</span><h2>{gameConfig.comboPicker.turnAttempts} tries</h2><p>Submit {gameConfig.comboPicker.selectionsAllowed} unique contexts before using a try.</p></button>
+    </div>
+  </section>;
+
+  return <section className="combo-page">
+    <button type="button" className="back-button" onClick={onBack}>← All games</button>
+    <div className="combo-heading">
+      <div><p className="eyebrow">COMBO PICKER · {mode === "timed" ? "TIMED" : "TURN BASED"}</p><h1>{mode === "timed" ? `${timeLeft}s` : `${triesLeft} tries left`}</h1></div>
+      <div className="combo-controls">
+        <span>{selected.length} cards · {uniqueContextCount()} selection{uniqueContextCount() === 1 ? "" : "s"}</span>
+        {mode === "timed"
+          ? <button type="button" disabled={ended} onClick={submitAttempt}>{selected.length ? "Roll again" : "Skip"}</button>
+          : <button type="button" disabled={uniqueContextCount() < gameConfig.comboPicker.selectionsAllowed || ended} onClick={submitAttempt}>Submit</button>}
+      </div>
+    </div>
+    {ended && <div className="game-end-panel">
+      <div className="game-end-summary">
+        <div><p className="eyebrow">ROUND COMPLETE</p><strong>{attempts[0]?.score || 0}</strong><span>Best score</span></div>
+        <button type="button" onClick={tryAgain}>Try again ↻</button>
+      </div>
+      {attempts[0] && <div className="best-attempt">
+        {groupedAttemptIndexes(attempts[0].indexes).map((group) => <div className="selection-column" key={group.context}>
+          {group.indexes.map((index) => {
+            const name = cells[index];
+            const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+            const tier = tierForIndex(index);
+            return <article className="full-result-card" key={index}>
+              {source ? <RemoteImage source={source} alt={name} className="full-result-card-image" /> : <div className="full-result-card-image" />}
+              <strong>{name}</strong>
+              <div><span>Tier {tier}</span><b>{cardScore(index)} pts</b></div>
+            </article>;
+          })}
+          <span className="selection-total">{group.total} pts selection</span>
+        </div>)}
+      </div>}
+    </div>}
+    {comboEffect && <div key={comboEffect.key} className={`combo-effect combo-effect-${Math.min(comboEffect.count, 6)}`}>COMBO x{comboEffect.count}</div>}
+    <div className="combo-grid">
+      {roll.map((index) => {
+        const name = cells[index];
+        const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+        return <button type="button" key={index} disabled={!cardSelectionAvailable(index)} className={`combo-card ${selected.includes(index) ? "selected" : ""}`} onClick={() => toggleCard(index)}>
+          {source ? <RemoteImage source={source} alt="" className="combo-card-image" /> : <div className="combo-card-image combo-card-placeholder">Loading</div>}
+          <span>{name}</span>{selected.includes(index) && <b>✓</b>}
+        </button>;
+      })}
+    </div>
+    <div className="combo-results" style={{ gridTemplateColumns: `minmax(0,1fr) ${highscoreWidth()}px` }}>
+      <section>
+        <p className="eyebrow">ATTEMPTS</p>
+        {attempts.length === 0
+          ? <p className="empty-result">No attempts yet.</p>
+          : attempts.map((attempt) => <article className="attempt-row" key={attempt.id}>
+              <strong>{attempt.score}</strong>
+              <div className="attempt-cards">
+                {attempt.indexes.map((index) => {
+                  const name = cells[index];
+                  const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+                  return <div className="attempt-card" key={index} title={name}>
+                    {source ? <RemoteImage source={source} alt={name} className="attempt-card-image" /> : <div className="attempt-card-image" />}
+                  </div>;
+                })}
+              </div>
+            </article>)}
+      </section>
+      <aside className="highscore-list" style={{ width: highscoreWidth() }}>
+        <p className="eyebrow">SESSION HIGHSCORES · {mode === "timed" ? "TIMED" : "TURN"}</p>
+        {mode && highscores[mode].length
+          ? highscores[mode].map((attempt, index) => <div className="highscore-row" key={`${attempt.id}-${index}`}>
+              <span>#{index + 1}</span><strong>{attempt.score}</strong>
+              <div className="highscore-cards">{attempt.indexes.map((cardIndex) => {
+                const name = cells[cardIndex];
+                const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+                return <div className="highscore-card" key={cardIndex} title={name}>{source ? <RemoteImage source={source} alt={name} className="highscore-card-image" /> : null}</div>;
+              })}</div>
+            </div>)
+          : <p className="empty-result">No scores yet.</p>}
+      </aside>
+    </div>
+  </section>;
 }
 
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

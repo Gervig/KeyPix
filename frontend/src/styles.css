@@ -170,6 +170,11 @@
 .name-search-card .cell{flex:none;font-size:11px}
 @media(max-width:760px){.game-card-grid,.mode-grid{grid-template-columns:1fr}.combo-heading{display:block}.combo-controls{margin-top:16px;justify-content:space-between}.combo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.combo-results{grid-template-columns:1fr}}
 .see-all-images{width:100%;margin-top:auto}
+.card-details-fields{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid #30352e}
+.card-details-fields label{display:grid;gap:6px;color:#999d95;font:11px "DM Mono",monospace}
+.card-details-fields input{width:100%;background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:11px}
+.card-details-fields button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:10px 12px;cursor:pointer}
+.card-details-fields .delete-card-button{border-color:#7a4646;color:#efaaaa}
 .image-options-grid{height:min(68vh,680px);overflow:auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-content:start;gap:8px;padding:2px}
 .image-option{position:relative;aspect-ratio:1;border:1px solid #30352e;border-radius:5px;padding:0;overflow:hidden;background:#20231f;cursor:pointer}
 .image-option.selected{border:2px solid #d6f25d;box-shadow:0 0 12px #d6f25d33}

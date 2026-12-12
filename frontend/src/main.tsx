@@ -1271,7 +1271,7 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
       const swap = Math.floor(Math.random() * (index + 1));
       [indexes[index], indexes[swap]] = [indexes[swap], indexes[index]];
     }
-    setRoll(indexes.slice(0, 12));
+    setRoll(indexes.slice(0, gameConfig.comboPicker.cardsToChoose));
     setSelected([]);
   }
 

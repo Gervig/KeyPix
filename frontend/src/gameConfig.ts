@@ -3,6 +3,7 @@ export const gameConfig = {
     turnAttempts: 5,
     timedDurationSeconds: 20,
     selectionsAllowed: 3,
+    cardsToChoose: 24,
   },
   mazeRun: {
     gridSize: 9,

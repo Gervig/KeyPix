@@ -91,6 +91,7 @@ class CropRect(BaseModel):
 class SaveImageRequest(BaseModel):
     query: str
     image_url: str
+    fallback_url: str | None = None
     crop_enabled: bool = False
     crop: CropRect | None = None
     center_x: float = 0.5

@@ -417,9 +417,23 @@ function ImageModal({ name, onClose, onChanged }: { name: string; onClose: () =>
       const response = await fetch(`${API}/api/v1/images/save`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: name, image_url: imageUrl, crop_enabled: cropEnabled, crop: cropRect }),
+        body: JSON.stringify({
+          query: name,
+          image_url: imageUrl,
+          fallback_url: result?.thumbnail_url,
+          crop_enabled: cropEnabled,
+          crop: cropRect,
+        }),
       });
-      if (!response.ok) { setSaveStatus("Could not save image"); return; }
+      if (!response.ok) {
+        let message = "Could not save image";
+        try {
+          const error = await response.json();
+          if (typeof error.detail === "string") message = error.detail;
+        } catch {}
+        setSaveStatus(message);
+        return;
+      }
       const saved = await response.json();
       const absoluteUrl = assetUrl(saved.image_url) as string;
       setOptions((current) => ({

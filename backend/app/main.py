@@ -107,7 +107,14 @@ def create_app(
 
     def get_manual_entry(query: str) -> dict[str, Any] | None:
         entry = read_manual_images().get(manual_key(query))
-        return entry if isinstance(entry, dict) else None
+        if not isinstance(entry, dict):
+            return None
+        value = entry.get("value")
+        if isinstance(value, str) and value.startswith("/uploads/"):
+            uploaded_path = (uploads_root / Path(value).name).resolve()
+            if uploaded_path.parent != uploads_root or not uploaded_path.is_file():
+                return None
+        return entry
 
     def crop_from_entry(entry: dict[str, Any] | None) -> dict[str, float] | None:
         if not entry or not isinstance(entry.get("crop"), dict):
@@ -527,13 +534,42 @@ def create_app(
                     raise HTTPException(status_code=404, detail="Local image was not found")
                 source_bytes = source_path.read_bytes()
             elif image_url.startswith("http://") or image_url.startswith("https://"):
-                try:
-                    async with httpx.AsyncClient(follow_redirects=True, timeout=15) as client:
-                        upstream = await client.get(image_url)
-                        upstream.raise_for_status()
-                        source_bytes = upstream.content
-                except httpx.HTTPError:
-                    raise HTTPException(status_code=502, detail="Could not download image for cropping")
+                candidates = [image_url]
+                if payload.fallback_url and payload.fallback_url not in candidates:
+                    candidates.append(payload.fallback_url)
+                failed_statuses = []
+                async with httpx.AsyncClient(
+                    follow_redirects=True,
+                    timeout=20,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                        "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+                        "Accept-Language": "en-US,en;q=0.9",
+                    },
+                ) as client:
+                    for candidate in candidates:
+                        if not candidate.startswith(("http://", "https://")):
+                            continue
+                        try:
+                            upstream = await client.get(candidate)
+                            upstream.raise_for_status()
+                            if not upstream.content:
+                                continue
+                            source_bytes = upstream.content
+                            break
+                        except httpx.HTTPError as exc:
+                            failed_statuses.append(
+                                f"{candidate[:120]} ({getattr(exc.response, 'status_code', type(exc).__name__)})"
+                                if getattr(exc, "response", None)
+                                else f"{candidate[:120]} ({type(exc).__name__})"
+                            )
+                            logger.warning("crop_download_failed url=%s error=%s", candidate[:120], type(exc).__name__)
+                if source_bytes is None:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Could not download image for cropping: "
+                        + ("; ".join(failed_statuses) if failed_statuses else "all image sources failed"),
+                    )
             else:
                 raise HTTPException(status_code=422, detail="Image URL is not allowed")
 

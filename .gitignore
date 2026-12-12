@@ -188,3 +188,6 @@ frontend/dist/
 # Local crawler output
 backend/data/
 docs/diamond_tier_list.xlsx
+
+# Local uploads
+data/uploads/

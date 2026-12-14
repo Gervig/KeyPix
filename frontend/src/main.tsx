@@ -1,18 +1,23 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, StrictMode, memo, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
+import { useBoard } from "./boardApi";
+import { diamondRows as buildDiamondRows } from "./boardLayout";
+import { TodoSection } from "./TodoSection";
+import { ZoomPanViewport } from "./ZoomPanViewport";
+import { EditBoardPage } from "./EditBoardPage";
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
-type BoardData = { grid: string[][]; todos: string[] };
+type BoardData = { grid: string[][]; todos: string[]; revision: number };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // The API returns saved files as relative "/uploads/..." paths; the browser must load them from the API origin.
-const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
+export const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
-type CardOverride = { name: string; context: string };
+export type CardOverride = { name: string; context: string };
 
 function readCardOverrides(): Record<string, CardOverride> {
   try { return JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}"); }
@@ -24,12 +29,13 @@ function cardName(fullName: string, overrides: Record<string, CardOverride>) {
 }
 
 function fullCardContext(fullName: string, overrides: Record<string, CardOverride>) {
-  return overrides[fullName]?.context || fullName;
+  return fullName;
 }
 
 function parentheticalContext(fullName: string, overrides: Record<string, CardOverride>) {
-  const fullString = fullCardContext(fullName, overrides);
-  return fullString.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
+  const overrideContext = overrides[fullName]?.context;
+  if (overrideContext) return overrideContext.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || overrideContext;
+  return fullName.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
 }
 
 function cardLabel(fullName: string, overrides: Record<string, CardOverride>) {
@@ -51,49 +57,40 @@ function fetchJson<T>(key: string, input: RequestInfo | URL, init?: RequestInit)
 }
 
 function App() {
-  const [page, setPage] = useState<"board" | "games">("board");
+  const hashPage = () => {
+    const hash = window.location.hash.slice(1);
+    return hash === "games" || hash === "edit" ? hash : "board";
+  };
+  const [page, setPage] = useState<"board" | "games" | "edit">(hashPage);
+  function navigate(next: "board" | "games" | "edit") {
+    setPage(next);
+    window.location.hash = next;
+  }
+  useEffect(() => {
+    const onHash = () => setPage(hashPage());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   return <main>
-    <header><button className="brand" onClick={() => setPage("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => setPage("board")}>Grid board</button><button className={page === "games" ? "active" : ""} onClick={() => setPage("games")}>Games</button></nav></header>
-    {page === "board" ? <Board /> : <Games />}
+    <header><button className="brand" onClick={() => navigate("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => navigate("board")}>Grid board</button><button className={page === "edit" ? "active" : ""} onClick={() => navigate("edit")}>Edit board</button><button className={page === "games" ? "active" : ""} onClick={() => navigate("games")}>Games</button></nav></header>
+    {page === "board" ? <Board /> : page === "edit" ? <EditBoardPage /> : <Games />}
   </main>;
 }
 
 function Board() {
-  const [board, setBoard] = useState<BoardData | null>(null);
+  const boardApi = useBoard();
+  const board = boardApi.board;
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
   const [modalName, setModalName] = useState<string | null>(null);
   const [cardOverrides, setCardOverrides] = useState<Record<string, CardOverride>>(readCardOverrides);
-  const [deletedTodos, setDeletedTodos] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem("keypix-deleted-todos") || "[]"); }
-    catch { return []; }
-  });
   const [randomCount, setRandomCount] = useState(12);
   const [selected, setSelected] = useState<number[]>([]);
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
   const [boardFullscreen, setBoardFullscreen] = useState(false);
   const [newTodo, setNewTodo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const boardRequest = useRef(0);
   const imageRequest = useRef(0);
-  const todos = useMemo(() => {
-    const saved = localStorage.getItem("keypix-todos");
-    const custom: string[] = saved ? JSON.parse(saved) : [];
-    return board ? [...board.todos, ...custom].filter((name) => !deletedTodos.includes(name)) : [];
-  }, [board, deletedTodos]);
-
-  useEffect(() => {
-    const requestId = ++boardRequest.current;
-    let active = true;
-    fetchJson<BoardData>("board", `${API}/api/v1/board`)
-      .then((data) => {
-        if (active && requestId === boardRequest.current) setBoard(data);
-      })
-      .catch(() => {
-        if (active && requestId === boardRequest.current) setLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
+  const todos = board?.todos || [];
   useEffect(() => {
     if (!board) return;
     const requestId = ++imageRequest.current;
@@ -133,10 +130,7 @@ function Board() {
           return changed ? next : current;
         });
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active && requestId === imageRequest.current) setLoading(false);
-      });
+      .catch(() => undefined);
     return () => { active = false; };
   }, [board, todos, cardOverrides]);
 
@@ -148,32 +142,32 @@ function Board() {
     }
     return indexes.slice(0, Math.min(count, total)).sort((a, b) => a - b);
   }
-  function addTodo(event: React.FormEvent) {
+  async function addTodo(event: React.FormEvent) {
     event.preventDefault();
     const value = newTodo.trim();
     if (!value) return;
-    const saved = JSON.parse(localStorage.getItem("keypix-todos") || "[]");
-    localStorage.setItem("keypix-todos", JSON.stringify([...saved, value]));
-    setNewTodo("");
-    setBoard((current) => current ? { ...current } : current);
+    try {
+      await boardApi.addTodo(value);
+      setNewTodo("");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not add TODO");
+    }
   }
   function editCard(original: string, name: string, context: string) {
     const trimmedName = name.trim() || cardName(original, cardOverrides);
     const trimmedContext = context.trim();
     const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
-    const next = { ...cardOverrides, [original]: { name: trimmedName, context: fullString } };
+    const next = { ...cardOverrides, [original]: { name: trimmedName, context: trimmedContext } };
     setCardOverrides(next);
     localStorage.setItem("keypix-card-overrides", JSON.stringify(next));
   }
-  function deleteTodo(name: string) {
+  async function deleteTodo(name: string) {
     if (!window.confirm("Are you sure?")) return;
-    const nextDeleted = [...deletedTodos.filter((item) => item !== name), name];
-    setDeletedTodos(nextDeleted);
-    localStorage.setItem("keypix-deleted-todos", JSON.stringify(nextDeleted));
     try {
-      const saved: string[] = JSON.parse(localStorage.getItem("keypix-todos") || "[]");
-      localStorage.setItem("keypix-todos", JSON.stringify(saved.filter((item) => item !== name)));
-    } catch {}
+      await boardApi.deleteTodo(name);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not delete card");
+    }
   }
   function diamondRows(grid: string[][]) {
     const size = grid.length;
@@ -196,16 +190,26 @@ function Board() {
     if (!query) return [];
     return cells.filter((name) => name.toLowerCase().includes(query)).slice(0, 80);
   }, [cells, searchQuery]);
-  if (!board) return <section className="board-page"><p>{loading ? "Loading board..." : "Could not load the board."}</p></section>;
+  if (!board) return <section className="board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load the board."}</p></section>;
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
     {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((fullName, index) => <div className="selection-item" key={`${fullName}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected onOpen={() => setModalName(fullName)} /></div>)}</div></section>}
-    <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
+    <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => { window.location.hash = "edit"; }}>Edit board ↗</button><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} overrides={cardOverrides} onOpen={setModalName} />
-    <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((fullName, index) => {
-      const name = cardLabel(fullName, cardOverrides);
-      return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={() => setModalName(fullName)} />;
-    })}</div></section>
+    <TodoSection
+      todos={todos}
+      images={images}
+      overrides={cardOverrides}
+      selected={todoSelected}
+      onOpen={(name) => setModalName(name)}
+      onAdd={async (name) => { await boardApi.addTodo(name); }}
+      onRoll={() => setTodoSelected(choose(randomCount, todos.length))}
+      variant="page"
+      renderCard={(fullName, index) => {
+        const name = cardLabel(fullName, cardOverrides);
+        return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={() => setModalName(fullName)} />;
+      }}
+    />
     <section className="name-search-section">
       <div className="section-heading"><div><p className="eyebrow">CARD SEARCH</p><h2>Find a name.</h2></div></div>
       <input
@@ -315,44 +319,33 @@ function BoardFullscreenModal({ rows, images, highlighted, overrides, onOpen, on
       <header className="board-fullscreen-header">
         <div><p className="eyebrow">FULL BOARD</p><h2>Diamond view</h2></div>
         <div className="board-zoom-controls">
-          <button type="button" onClick={() => setZoomLevel(zoomRef.current - .25)} aria-label="Zoom out">−</button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoomLevel(zoomRef.current + .25)} aria-label="Zoom in">+</button>
-          <button type="button" onClick={() => { setZoom(1); if (viewportRef.current) { viewportRef.current.scrollLeft = 0; viewportRef.current.scrollTop = 0; } }}>Reset</button>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close fullscreen board">×</button>
         </div>
       </header>
-      <div
-        ref={viewportRef}
-        className={`board-fullscreen-viewport ${dragging ? "dragging" : ""}`}
-        onMouseDown={startBoardDrag}
-        onMouseMove={moveBoardDrag}
-        onMouseUp={stopBoardDrag}
-        onMouseLeave={stopBoardDrag}
-        onContextMenu={(event) => event.preventDefault()}
-      >
-        <div className="board-fullscreen-scale" style={{ width: 960 * zoom, height: 880 * zoom }}>
-          <div className="board-fullscreen-content" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>
-            <DiamondGrid rows={rows} images={images} highlighted={highlighted} overrides={overrides} onOpen={onOpen} />
-          </div>
-        </div>
-      </div>
+      <ZoomPanViewport minZoom={0.5} maxZoom={3} className="board-fullscreen-viewport">
+        <DiamondGrid rows={rows} images={images} highlighted={highlighted} overrides={overrides} onOpen={onOpen} />
+      </ZoomPanViewport>
     </section>
   </div>;
 }
 
-function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[]; overrides?: Record<string, CardOverride>; onOpen: (name: string) => void }) {
+function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen, renderCell }: { rows: Array<Array<string | { name: string; row: number; col: number }>>; images: Record<string, ImageResult | null>; highlighted: string[]; overrides?: Record<string, CardOverride>; onOpen: (name: string) => void; renderCell?: (name: string, row: number, col: number) => React.ReactNode }) {
   let cellIndex = 0;
   return <div className="diamond-stage"><div className="diamond-grid">{rows.map((row, rowIndex) => <div className="diamond-row" key={rowIndex}>{row.map((fullName) => {
+    const structured = typeof fullName === "object";
+    const nameValue = structured ? fullName.name : fullName;
+    const rowIndexValue = structured ? fullName.row : rowIndex;
+    const colIndexValue = structured ? fullName.col : cellIndex;
+    if (renderCell) return <Fragment key={`${nameValue}-${rowIndexValue}-${colIndexValue}`}>{renderCell(nameValue, rowIndexValue, colIndexValue)}</Fragment>;
     const index = cellIndex;
     cellIndex += 1;
-    const name = cardLabel(fullName, overrides);
-    const context = fullCardContext(fullName, overrides);
-    return <Cell key={`${fullName}-${index}`} name={name} image={images[context] || images[fullName] || images[name]} selected={Boolean(fullName) && highlighted.includes(fullName)} onOpen={() => onOpen(fullName)} />;
+    const name = cardLabel(nameValue, overrides);
+    const context = fullCardContext(nameValue, overrides);
+    return <Cell key={`${nameValue}-${index}`} name={name} image={images[context] || images[nameValue] || images[name]} selected={Boolean(nameValue) && highlighted.includes(nameValue)} onOpen={() => onOpen(nameValue)} />;
   })}</div>)}</div></div>;
 }
 
-function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
+const Cell = memo(function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
   const source = assetUrl(image?.thumbnail_url || image?.image_url);
   // A full-frame crop means "already cropped" and must not be zoomed again.
   const crop = image?.crop && (image.crop.width < 0.999 || image.crop.height < 0.999) ? image.crop : undefined;
@@ -362,7 +355,7 @@ function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageRe
     {source ? <RemoteImage source={source} alt="" className="cell-image" style={{ objectPosition: position, transform: `scale(${zoom})` }} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
     <span>{name}</span>{selected && <b>★</b>}
   </button>;
-}
+});
 
 function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensions }: { source: string; alt: string; className: string; style?: React.CSSProperties; onLoad?: (naturalWidth: number, naturalHeight: number) => void; onError?: () => void; onDimensions?: (naturalWidth: number, naturalHeight: number) => void }) {
   const [failed, setFailed] = useState(false);
@@ -384,14 +377,18 @@ function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensi
   />;
 }
 
-function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDeleted }: {
+export function ImageModal({ name, context, isTodo, locationLabel, availableBoardSlots, onClose, onChanged, onEdited, onDeleted, onSendToTodo, onSendToBoard }: {
   name: string;
   context: string;
   isTodo: boolean;
+  locationLabel?: string;
+  availableBoardSlots?: Array<{ row: number; col: number; ref: string; tier: number }>;
   onClose: () => void;
   onChanged: (image: ImageResult) => void;
   onEdited: (name: string, context: string) => void;
   onDeleted: () => void;
+  onSendToTodo?: () => void;
+  onSendToBoard?: (row: number, col: number) => void;
 }) {
   type Options = { active: ImageResult | null; results: Result[] };
   const [editedName, setEditedName] = useState(name);
@@ -415,6 +412,9 @@ function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDel
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  const [tierPickerOpen, setTierPickerOpen] = useState(false);
+  const [moveConfirm, setMoveConfirm] = useState<{ kind: "todo" } | { kind: "board"; row: number; col: number; ref: string } | null>(null);
+  const boardSlots = availableBoardSlots || [];
   const result = options.results[index];
   let preview = result?.local_path
     ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
@@ -623,24 +623,46 @@ function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDel
       const dataUrl = String(reader.result || "");
       const base64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : "";
       setPreviewLoading(true);
-      const response = await fetch(`${API}/api/v1/images/upload`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: editedFullString, filename: file.name, content_base64: base64 }),
-      });
-      if (!response.ok) {
+      try {
+        const response = await fetch(`${API}/api/v1/images/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: editedFullString, filename: file.name, content_base64: base64 }),
+        });
+        if (!response.ok) {
+          setPreviewLoading(false);
+          if (response.status === 413) {
+            setSaveStatus("Image too large. Maximum upload size is 10 MB.");
+          } else {
+            let message = "Could not upload image";
+            try {
+              const error = await response.json();
+              if (typeof error.detail === "string") message = error.detail;
+            } catch {}
+            setSaveStatus(message);
+          }
+          return;
+        }
+        const saved = await response.json();
+        const value = String(saved.image_url || "");
+        if (!value) {
+          setPreviewLoading(false);
+          setSaveStatus("Could not upload image");
+          return;
+        }
+        const absolute = assetUrl(value) as string;
+        setOptions((current) => ({
+          active: { image_url: absolute, thumbnail_url: absolute, manual: true, crop },
+          results: [{ provider: "manual", title: file.name, image_url: absolute, thumbnail_url: absolute }, ...current.results.filter((item) => assetUrl(item.image_url) !== absolute)],
+        }));
+        setIndex(0);
         setPreviewLoading(false);
-        return;
+        setSaveStatus("Image uploaded");
+        onChanged({ image_url: absolute, thumbnail_url: absolute, manual: true, crop });
+      } catch {
+        setPreviewLoading(false);
+        setSaveStatus("Could not upload image");
       }
-      const saved = await response.json();
-      const value = saved.image_url;
-      const absolute = `${API}${value}?v=${Date.now()}`;
-      setOptions((current) => ({
-        active: { image_url: value, thumbnail_url: value, manual: true, crop },
-        results: [{ provider: "manual", title: file.name, image_url: value, thumbnail_url: value }, ...current.results.filter((item) => item.image_url !== value)],
-      }));
-      setIndex(0);
-      onChanged({ image_url: absolute, thumbnail_url: absolute, manual: true, crop });
     };
     reader.readAsDataURL(file);
   }
@@ -855,6 +877,48 @@ function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDel
           <div className="card-details-fields">
             <label>Card name<input type="text" value={editedName} onChange={(event) => setEditedName(event.target.value)} /></label>
             <label>Context<input type="text" value={editedContext} onChange={(event) => setEditedContext(event.target.value)} /></label>
+            {locationLabel && <p className="card-location-label">{locationLabel}</p>}
+            {onSendToTodo && <button type="button" className="card-move-button" onClick={() => setMoveConfirm({ kind: "todo" })}>Send to TODO</button>}
+            {onSendToBoard && (
+              <>
+                <button
+                  type="button"
+                  className="card-move-button"
+                  disabled={boardSlots.length === 0}
+                  onClick={() => setTierPickerOpen((current) => !current)}
+                >
+                  Send to board
+                </button>
+                {tierPickerOpen && boardSlots.length > 0 && (
+                  <div className="tier-picker" role="dialog" aria-label="Choose a tier">
+                    <strong>Which tier?</strong>
+                    <div>{boardSlots.map((slot) => (
+                      <button
+                        type="button"
+                        key={`${slot.row}:${slot.col}`}
+                        onClick={() => setMoveConfirm({ kind: "board", row: slot.row, col: slot.col, ref: slot.ref })}
+                      >
+                        {slot.ref}
+                      </button>
+                    ))}</div>
+                  </div>
+                )}
+              </>
+            )}
+            {moveConfirm && (
+              <div className="move-confirm" role="alertdialog" aria-label="Confirm card move">
+                <strong>{moveConfirm.kind === "todo" ? "Send this card to TODO?" : `Send this card to ${moveConfirm.ref}?`}</strong>
+                <div>
+                  <button type="button" onClick={() => {
+                    if (moveConfirm.kind === "todo") onSendToTodo?.();
+                    else onSendToBoard?.(moveConfirm.row, moveConfirm.col);
+                    setMoveConfirm(null);
+                    setTierPickerOpen(false);
+                  }}>Confirm</button>
+                  <button type="button" onClick={() => setMoveConfirm(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
             {isTodo && <button type="button" className="delete-card-button" onClick={onDeleted}>Delete card</button>}
           </div>
           <button type="button" onClick={saveImage} disabled={saving}>{saving ? "Saving..." : "Save"}</button>
@@ -1002,7 +1066,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!board) return;
-    const queries = board.grid.flat();
+    const queries = board.grid.flat().filter(Boolean);
     fetchJson<{ results?: Record<string, ImageResult | null> }>(
       "maze-images",
       `${API}/api/v1/images`,
@@ -1042,7 +1106,9 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!board || !mazeMode) return;
     const random = seededRandom(seed);
     const boardSize = board.grid.length;
-    const sourceIndexes = Array.from({ length: boardSize * boardSize }, (_, sourceIndex) => {
+    const sourceIndexes = board.grid.flatMap((row, rowIndex) =>
+      row.map((name, columnIndex) => name ? rowIndex * boardSize + columnIndex : -1)
+    ).filter((sourceIndex) => sourceIndex >= 0).map((sourceIndex) => {
       const sourceRow = Math.floor(sourceIndex / boardSize);
       const sourceColumn = sourceIndex % boardSize;
       const tier = (boardSize - 1) * 2 - (sourceRow + sourceColumn) + 1;
@@ -1368,7 +1434,7 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!board) return;
-    const queries = board.grid.flat();
+    const queries = board.grid.flat().filter(Boolean);
     fetchJson<{ results?: Record<string, ImageResult | null> }>(
       "game-images",
       `${API}/api/v1/images`,
@@ -1378,8 +1444,15 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
 
   function rollCards() {
     if (!board) return;
-    const total = board.grid.flat().length;
-    const indexes = Array.from({ length: total }, (_, index) => index);
+    const indexes = board.grid.flatMap((row, rowIndex) =>
+      row.map((name, colIndex) => name ? rowIndex * board.grid.length + colIndex : -1).filter((index) => index >= 0)
+    );
+    if (!indexes.length) {
+      setRoll([]);
+      setSelected([]);
+      setComboEffect(null);
+      return;
+    }
     for (let index = indexes.length - 1; index > 0; index -= 1) {
       const swap = Math.floor(Math.random() * (index + 1));
       [indexes[index], indexes[swap]] = [indexes[swap], indexes[index]];

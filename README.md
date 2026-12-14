@@ -12,17 +12,19 @@ development tool for judging relevance and image quality. The normal
 
 ## Diamond board
 
-The **Grid board** page loads the 20 × 20 matrix from
-`docs/diamond_tier_list.xlsx`. The source workbook's bottom-right cell, `T20`,
-is placed at the top corner of the rotated square. Each cell displays its
-label and, when the configured image provider returns one, a cached image
-background.
+The **Grid board** page loads the persisted 20 × 20-or-larger matrix from
+`backend/data/board_state.json`. On the first read, the workbook
+`docs/diamond_tier_list.xlsx` seeds this file. Later reads and layouts use
+the state file only. The source workbook's bottom-right cell, `T20`, is placed
+at the top corner of the rotated square. Use **Edit board** to draft moves,
+swap or place cards, and save them back atomically to the server.
 
 Use **Random cells** and **Roll selection** to choose a unique set of cells
 without replacement. The TODO section starts with the workbook's entries from
-row 30 and grows as you add items. New TODOs are stored in browser local
-storage, and its grid automatically grows to the smallest square that fits
-all entries. TODO random selection is independent from the main board.
+row 30 and grows as you add items. TODOs are persisted by the backend and
+appear in both the board page and edit page. Moving a card to TODO does not
+delete it; deletion is available only through the TODO card's image options.
+TODO random selection is independent from the main board.
 
 For board image searches, parenthetical workbook context is removed before
 the provider is called.

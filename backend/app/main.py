@@ -23,8 +23,11 @@ from PIL import Image, ImageOps
 from .cache import ImageCache
 from .config import Settings, get_settings
 from .board import load_board
+from .board_store import BoardStateCorrupt, BoardStore
 from .models import (
     BoardResponse,
+    BoardLayoutRequest,
+    BoardTodoRequest,
     ComparisonResult,
     CropRect,
     ImageBatchRequest,
@@ -84,10 +87,16 @@ def create_app(
     ).resolve()
     manual_images_path.parent.mkdir(parents=True, exist_ok=True)
     board_path = (Path(__file__).resolve().parents[2] / settings.board_file).resolve()
+    board_state_path = (
+        Path(__file__).resolve().parents[2] / settings.board_state_file
+    ).resolve()
+    board_store = BoardStore(
+        board_state_path,
+        lambda: load_board(board_path),
+    )
 
     def manual_key(query: str) -> str:
-        search_query = image_query(query) or query
-        return normalize_query(search_query)
+        return normalize_query(query)
 
     def read_manual_images() -> dict[str, dict[str, Any]]:
         if not manual_images_path.exists():
@@ -106,7 +115,11 @@ def create_app(
         )
 
     def get_manual_entry(query: str) -> dict[str, Any] | None:
-        entry = read_manual_images().get(manual_key(query))
+        values = read_manual_images()
+        entry = values.get(manual_key(query))
+        if entry is None:
+            legacy_key = normalize_query(image_query(query) or query)
+            entry = values.get(legacy_key)
         if not isinstance(entry, dict):
             return None
         value = entry.get("value")
@@ -153,7 +166,7 @@ def create_app(
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
 
@@ -230,15 +243,16 @@ def create_app(
         provider_failures = 0
         provider_duration_ms = 0.0
         query_map = {
-            query: image_query(query)
+            query: query
             for query in request.queries
-            if query.strip() and image_query(query)
+            if query.strip()
         }
         unique_queries = list(dict.fromkeys(query_map.values()))
 
         async def lookup(query: str):
             async with semaphore:
                 nonlocal cache_hits, cache_misses, provider_failures, provider_duration_ms
+                search_query = image_query(query)
                 manual_entry = get_manual_entry(query)
                 if settings.use_manual_images and manual_entry and manual_entry.get("value"):
                     response = ImageResponse(
@@ -246,11 +260,12 @@ def create_app(
                         cached=False,
                         image_url=str(manual_entry["value"]),
                         thumbnail_url=str(manual_entry["value"]),
+                        title=query,
                         manual=True,
                         crop=crop_from_entry(manual_entry),
                     )
                     return query, response
-                cached = await app_request.app.state.cache.get(query)
+                cached = await app_request.app.state.cache.get(search_query)
                 if cached:
                     cache_hits += 1
                     response = ImageResponse(
@@ -262,7 +277,7 @@ def create_app(
                 cache_misses += 1
                 started = perf_counter()
                 try:
-                    result = await provider.search_images(query)
+                    result = await provider.search_images(search_query)
                 except ProviderError:
                     provider_failures += 1
                     provider_duration_ms += (perf_counter() - started) * 1000
@@ -271,7 +286,7 @@ def create_app(
                 if result is None:
                     return query, None
                 try:
-                    await app_request.app.state.cache.put(query, result)
+                    await app_request.app.state.cache.put(search_query, result)
                 except Exception:
                     logger.exception("Could not cache batch image result")
                 return query, ImageResponse(query=query, cached=False, **result.model_dump())
@@ -624,11 +639,66 @@ def create_app(
     @application.get("/api/v1/board", response_model=BoardResponse)
     async def board():
         try:
-            grid, todos = load_board(board_path)
+            state = await board_store.read()
+        except BoardStateCorrupt as exc:
+            logger.exception("Could not read board state")
+            raise HTTPException(status_code=500, detail=str(exc))
         except (OSError, KeyError, ValueError, ET.ParseError) as exc:
-            logger.exception("Could not load board workbook: %s", exc)
+            logger.exception("Could not seed board workbook: %s", exc)
             raise HTTPException(status_code=500, detail="Board data is unavailable")
-        return BoardResponse(grid=grid, todos=todos)
+        return BoardResponse(
+            grid=state["grid"],
+            todos=state["todos"],
+            revision=state["revision"],
+        )
+
+    @application.put("/api/v1/board/layout", response_model=BoardResponse)
+    async def update_board_layout(payload: BoardLayoutRequest):
+        try:
+            state, reason, current = await board_store.mutate_layout(
+                payload.grid,
+                payload.todos,
+                payload.base_revision,
+            )
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "stale":
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "Board layout changed elsewhere", "board": current},
+            )
+        if reason == "shape":
+            raise HTTPException(status_code=422, detail="Grid must be an N x N square")
+        if reason == "cards":
+            raise HTTPException(
+                status_code=422,
+                detail="Layout must preserve the exact set and count of cards",
+            )
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.post("/api/v1/board/todos", response_model=BoardResponse)
+    async def add_board_todo(payload: BoardTodoRequest):
+        try:
+            state, reason, current = await board_store.add_todo(payload.name)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "blank":
+            raise HTTPException(status_code=422, detail="TODO name cannot be blank")
+        if reason == "duplicate":
+            raise HTTPException(status_code=409, detail="A card with that name already exists")
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.delete("/api/v1/board/todos", response_model=BoardResponse)
+    async def delete_board_todo(name: str = Query(...)):
+        try:
+            state, reason, current = await board_store.delete_todo(name)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "board":
+            raise HTTPException(status_code=409, detail="Move this card to TODO before deleting")
+        if reason == "unknown":
+            raise HTTPException(status_code=404, detail="TODO card not found")
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
 
     return application

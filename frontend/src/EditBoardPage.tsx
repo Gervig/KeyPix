@@ -1,0 +1,636 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { API, useBoard } from "./boardApi";
+import { applyMove, countFilled, diffMoves, diamondRows, pointsOf, slotRef, tierOf, type BoardLocation, type BoardState } from "./boardLayout";
+import { TodoSection } from "./TodoSection";
+import { ZoomPanViewport } from "./ZoomPanViewport";
+import { assetUrl, ImageModal, type CardOverride } from "./main";
+
+type Held = { name: string; from: BoardLocation };
+
+export function EditBoardPage() {
+  const boardApi = useBoard();
+  const saved = boardApi.board;
+  const [draft, setDraft] = useState<BoardState | null>(null);
+  const [baseRevision, setBaseRevision] = useState(0);
+  const [savedDraftSnapshot, setSavedDraftSnapshot] = useState<BoardState | null>(null);
+  const [undoStack, setUndoStack] = useState<BoardState[]>([]);
+  const [redoStack, setRedoStack] = useState<BoardState[]>([]);
+  const [held, setHeld] = useState<Held | null>(null);
+  const [dragging, setDragging] = useState<Held | null>(null);
+  const [search, setSearch] = useState("");
+  const [todoSearch, setTodoSearch] = useState("");
+  const [contextFilter, setContextFilter] = useState("");
+  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-desc");
+  const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
+  const [contextMinCards, setContextMinCards] = useState(1);
+  const [contextMaxCards, setContextMaxCards] = useState(1);
+  const [onlyContextsWithBoardCards, setOnlyContextsWithBoardCards] = useState(false);
+  const contextRangeInitialized = useRef(false);
+  const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
+  const [contextCardName, setContextCardName] = useState("");
+  const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
+  const [overrides, setOverrides] = useState<Record<string, CardOverride>>({});
+  const [modalName, setModalName] = useState<string | null>(null);
+  const [banner, setBanner] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+  const [highlight, setHighlight] = useState("");
+  const ghostRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!saved || draft) return;
+    const state = { grid: saved.grid.map((row) => row.slice()), todos: saved.todos.slice() };
+    setDraft(state);
+    setSavedDraftSnapshot(state);
+    setBaseRevision(saved.revision);
+  }, [saved, draft]);
+
+  useEffect(() => {
+    try { setOverrides(JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}")); } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (!draft) return;
+    const queries = [...draft.grid.flat(), ...draft.todos].filter(Boolean);
+    if (!queries.length) return;
+    fetch(`${API}/api/v1/images`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ queries }),
+    }).then((response) => response.json()).then((body) => setImages(body.results || {})).catch(() => undefined);
+  }, [draft?.grid, draft?.todos]);
+
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (draft && savedDraftSnapshot && diffMoves(savedDraftSnapshot, draft).length) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => window.removeEventListener("beforeunload", beforeUnload);
+  }, [draft, savedDraftSnapshot]);
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setHeld(null);
+        setDragging(null);
+        dragRef.current = null;
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        event.shiftKey ? redo() : undo();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  });
+
+  function commit(next: BoardState, message: string) {
+    if (!draft) return;
+    setUndoStack((stack) => [...stack, draft]);
+    setRedoStack([]);
+    setDraft(next);
+    setAnnouncement(message);
+  }
+
+  function undo() {
+    if (!draft || undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setRedoStack((stack) => [draft, ...stack]);
+    setUndoStack((stack) => stack.slice(0, -1));
+    setDraft(previous);
+  }
+
+  function redo() {
+    if (!draft || redoStack.length === 0) return;
+    const next = redoStack[0];
+    setUndoStack((stack) => [...stack, draft]);
+    setRedoStack((stack) => stack.slice(1));
+    setDraft(next);
+  }
+
+  function placeAt(from: BoardLocation, row: number, col: number) {
+    if (!draft) return;
+    const occupied = draft.grid[row][col];
+    const card = from.type === "todo" ? from.name : draft.grid[from.row][from.col];
+    if (!card) return;
+    const next = applyMove(draft, from, { type: "board", row, col });
+    if (JSON.stringify(next) === JSON.stringify(draft)) return;
+    commit(next, occupied ? `${card} swapped with ${occupied} at ${slotRef(row, col)}` : `${card} moved to ${slotRef(row, col)}`);
+    setHeld(null);
+    setHighlight(`${row}:${col}`);
+    window.setTimeout(() => setHighlight(""), 600);
+  }
+
+  function sendToTodo(from: BoardLocation) {
+    if (!draft) return;
+    if (from.type === "todo" && from.name) {
+      setHeld(null);
+      return;
+    }
+    const card = from.type === "board" ? draft.grid[from.row][from.col] : from.name;
+    if (!card) return;
+    const next = applyMove(draft, from, { type: "todo" });
+    commit(next, `${card} moved to TODO`);
+    setHeld(null);
+  }
+
+  function startPointer(event: React.PointerEvent, heldCard: Held) {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    dragRef.current = { held: heldCard, startX: event.clientX, startY: event.clientY, moved: false };
+    if (event.pointerType === "touch") {
+      window.setTimeout(() => {
+        if (dragRef.current?.held === heldCard) setDragging(heldCard);
+      }, 250);
+    }
+  }
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      const pending = dragRef.current;
+      if (!pending) return;
+      const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
+      if (distance > 5) pending.moved = true;
+      if (!pending.moved) return;
+      setDragging(pending.held);
+      if (ghostRef.current) {
+        ghostRef.current.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 12}px)`;
+      }
+    };
+    const up = (event: PointerEvent) => {
+      const pending = dragRef.current;
+      if (!pending) {
+        setDragging(null);
+        return;
+      }
+      if (!pending.moved) {
+        setHeld(pending.held);
+      } else {
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-slot], [data-drop='todo']");
+        if (target?.matches("[data-slot]")) {
+          placeAt(pending.held.from, Number(target.dataset.row), Number(target.dataset.col));
+        } else if (target?.matches("[data-drop='todo']")) {
+          sendToTodo(pending.held.from);
+        }
+      }
+      dragRef.current = null;
+      setDragging(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  });
+
+  async function save() {
+    if (!draft) return;
+    try {
+      const next = await boardApi.saveLayout(draft.grid, draft.todos, baseRevision);
+      const state = { grid: next.grid.map((row) => row.slice()), todos: next.todos.slice() };
+      setDraft(state);
+      setSavedDraftSnapshot(state);
+      setBaseRevision(next.revision);
+      setUndoStack([]);
+      setRedoStack([]);
+      setBanner("");
+      setAnnouncement("Saved");
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : "Could not save changes");
+    }
+  }
+
+  async function addCard(name: string) {
+    try {
+      const next = await boardApi.addTodo(name);
+      setBaseRevision(next.revision);
+      setDraft((current) => current ? { ...current, todos: [name, ...current.todos.filter((item) => item !== name)] } : current);
+      setHighlight(`todo:${name}`);
+      window.setTimeout(() => setHighlight(""), 600);
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : "Could not add card");
+    }
+  }
+
+  async function addCardToContext(context: string) {
+    const name = contextCardName.trim();
+    if (!name) return;
+    const fullName = context === "No context" ? name : `${name} (${context})`;
+    await addCard(fullName);
+    setContextCardName("");
+    setActiveContextAdd(null);
+  }
+
+  async function deleteCard(name: string) {
+    if (!window.confirm(`Delete "${name}"?`)) return;
+    try {
+      const next = await boardApi.deleteTodo(name);
+      setBaseRevision(next.revision);
+      setDraft((current) => current ? { ...current, todos: current.todos.filter((item) => item !== name) } : current);
+      setModalName(null);
+    } catch (error) {
+      setBanner(error instanceof Error ? error.message : "Could not delete card");
+    }
+  }
+
+  const changes = draft && savedDraftSnapshot ? diffMoves(savedDraftSnapshot, draft) : [];
+  const searchQuery = search.trim().toLowerCase();
+  const matches = useMemo(() => {
+    if (!draft || !searchQuery) return [];
+    const result: { name: string; row: number; col: number }[] = [];
+    draft.grid.forEach((row, rowIndex) => row.forEach((name, colIndex) => {
+      if (name.toLowerCase().includes(searchQuery)) result.push({ name, row: rowIndex, col: colIndex });
+    }));
+    return result;
+  }, [draft, searchQuery]);
+
+  const todoMatches = todoSearch.trim()
+    ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
+    : draft?.todos;
+
+  const contextCountLimit = useMemo(() => {
+    if (!draft) return 1;
+    const counts = new Map<string, number>();
+    [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
+      const context = getCardContext(name) || "No context";
+      counts.set(context, (counts.get(context) || 0) + 1);
+    });
+    return Math.max(1, ...Array.from(counts.values()));
+  }, [draft, overrides]);
+
+  useEffect(() => {
+    if (!draft) return;
+    if (!contextRangeInitialized.current) {
+      setContextMaxCards(contextCountLimit);
+      contextRangeInitialized.current = true;
+    } else {
+      setContextMaxCards((current) => Math.min(current, contextCountLimit));
+      setContextMinCards((current) => Math.min(current, contextCountLimit));
+    }
+  }, [draft, contextCountLimit]);
+
+  const contextGroups = useMemo(() => {
+    if (!draft) return [];
+    const groups = new Map<string, string[]>();
+    [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
+      const context = getCardContext(name) || "No context";
+      const cards = groups.get(context) || [];
+      cards.push(name);
+      groups.set(context, cards);
+    });
+    const query = contextFilter.trim().toLowerCase();
+    const boardNames = new Set(draft.grid.flat().filter(Boolean));
+    return Array.from(groups.entries())
+      .filter(([context]) => !query || context.toLowerCase().includes(query))
+      .filter(([, cards]) => cards.length >= contextMinCards && cards.length <= contextMaxCards)
+      .filter(([, cards]) => !onlyContextsWithBoardCards || cards.some((name) => boardNames.has(name)))
+      .sort(([contextA, cardsA], [contextB, cardsB]) => {
+        if (contextSort === "name") return contextA.localeCompare(contextB);
+        if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
+        return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
+      });
+  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, onlyContextsWithBoardCards]);
+
+  if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
+  const size = draft.grid.length;
+  const rows = diamondRows(draft.grid);
+
+  function cardLabel(name: string) {
+    return name;
+  }
+
+  function getCardContext(name: string) {
+    if (Object.prototype.hasOwnProperty.call(overrides, name)) {
+      const overrideContext = overrides[name]?.context?.trim() || "";
+      const match = overrideContext.match(/\(([^()]*)\)\s*$/);
+      return (match?.[1]?.trim() || overrideContext).trim();
+    }
+    const contextSource = name;
+    const match = contextSource.match(/\(([^()]*)\)\s*$/);
+    return (match?.[1]?.trim() || "").trim();
+  }
+
+  function modalCardName(name: string) {
+    return overrides[name]?.name
+      || name.replace(/\s*\([^()]*\)\s*$/, "").trim()
+      || name;
+  }
+
+  function modalCardContext(name: string) {
+    return getCardContext(name);
+  }
+
+  function editModalCard(name: string, nextName: string, nextContext: string) {
+    const trimmedName = nextName.trim() || modalCardName(name);
+    const trimmedContext = nextContext.trim();
+    const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
+    const nextOverrides = {
+      ...overrides,
+      [name]: { name: trimmedName, context: trimmedContext },
+    };
+    setOverrides(nextOverrides);
+    localStorage.setItem("keypix-card-overrides", JSON.stringify(nextOverrides));
+  }
+
+  function isDeleteAllowed(name: string) {
+    if (!saved || !draft) return false;
+    return saved.todos.some((item) => item === name) && draft.todos.some((item) => item === name);
+  }
+
+  function getModalPosition(name: string) {
+    if (!draft) return null;
+    for (let row = 0; row < draft.grid.length; row += 1) {
+      for (let col = 0; col < draft.grid[row].length; col += 1) {
+        if (draft.grid[row][col] === name) return { row, col };
+      }
+    }
+    return null;
+  }
+
+  const modalPosition = modalName ? getModalPosition(modalName) : null;
+  const modalInTodo = modalName ? draft.todos.some((name) => name === modalName) : false;
+  const modalLocationLabel = modalName
+    ? modalPosition
+      ? `${slotRef(modalPosition.row, modalPosition.col)} · tier ${tierOf(modalPosition.row, modalPosition.col, size)} · ${pointsOf(modalPosition.row, modalPosition.col, size)} pts`
+      : "TODO · not on board"
+    : undefined;
+  const modalAvailableSlots = modalName
+    ? draft.grid.flatMap((row, rowIndex) => row.map((name, colIndex) => ({
+      row: rowIndex,
+      col: colIndex,
+      name,
+      ref: slotRef(rowIndex, colIndex),
+      tier: tierOf(rowIndex, colIndex, size),
+    })).filter((slot) => !slot.name))
+      .sort((a, b) => a.tier - b.tier)
+    : [];
+
+
+  return (
+    <section className="edit-board-page">
+      <header className="edit-toolbar">
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find on board…" aria-label="Find card on board" />
+        <button type="button" onClick={undo} disabled={!undoStack.length}>Undo</button>
+        <button type="button" onClick={redo} disabled={!redoStack.length}>Redo</button>
+        <button type="button" className="save-button" onClick={save} disabled={!changes.length}>Save changes ({changes.length})</button>
+        <button type="button" onClick={() => {
+          if (changes.length && !window.confirm("Discard unsaved changes?")) return;
+          setDraft(savedDraftSnapshot ? { grid: savedDraftSnapshot.grid.map((row) => row.slice()), todos: [...savedDraftSnapshot.todos] } : draft);
+          setUndoStack([]);
+          setRedoStack([]);
+        }}>Discard</button>
+        <span>Board {countFilled(draft.grid)}/{size * size}</span>
+        <span>TODO {draft.todos.length}</span>
+      </header>
+      {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
+      <div className="edit-board-layout">
+        <div className="edit-diamond-area">
+          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport">
+            <div className="diamond-stage edit-diamond-stage">
+              <div className="diamond-grid">
+                {rows.map((row, rowIndex) => (
+                  <div className="diamond-row" key={rowIndex}>
+                    {row.map((cell) => {
+                      const occupied = Boolean(cell.name);
+                      const tier = tierOf(cell.row, cell.col, size);
+                      const points = pointsOf(cell.row, cell.col, size);
+                      const heldText = held ? `Place ${held.name}` : "";
+                      const matched = matches.some((match) => match.row === cell.row && match.col === cell.col);
+                      return (
+                        <button
+                          type="button"
+                          key={`${cell.row}:${cell.col}`}
+                          data-slot
+                          data-row={cell.row}
+                          data-col={cell.col}
+                          className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${highlight === `${cell.row}:${cell.col}` ? "destination-pulse" : ""}`}
+                          title={`${slotRef(cell.row, cell.col)} · tier ${tier} · ${points} pts${cell.name ? ` · ${cell.name}` : ""}`}
+                          onClick={() => held && placeAt(held.from, cell.row, cell.col)}
+                          onDoubleClick={() => occupied && setModalName(cell.name)}
+                          onPointerDown={(event) => occupied && startPointer(event, { name: cell.name, from: { type: "board", row: cell.row, col: cell.col } })}
+                          aria-label={`${slotRef(cell.row, cell.col)}, ${occupied ? cell.name : "empty"}, tier ${tier}, ${points} points`}
+                        >
+                          {occupied ? <>
+                            {images[cell.name]?.thumbnail_url || images[cell.name]?.image_url ? <img src={assetUrl(images[cell.name]?.thumbnail_url || images[cell.name]?.image_url)} alt="" draggable={false} /> : <span className="edit-slot-placeholder" />}
+                            <span>{cardLabel(cell.name)}</span>
+                          </> : <><b>{slotRef(cell.row, cell.col)}</b>{heldText && <em>{heldText}</em>}</>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </ZoomPanViewport>
+        </div>
+        <aside className="edit-todo-tray" data-drop="todo">
+          {held && <div className="selection-bar"><strong>{held.name}</strong><button type="button" onClick={() => sendToTodo(held.from)}>Send to TODO</button><button type="button" onClick={() => setModalName(held.name)}>Image options…</button><button type="button" onClick={() => setHeld(null)}>Clear</button></div>}
+          <input
+            className="todo-tray-search"
+            value={todoSearch}
+            onChange={(event) => setTodoSearch(event.target.value)}
+            placeholder="Filter TODOs…"
+            aria-label="Filter TODO cards"
+          />
+          <TodoSection
+            todos={todoMatches || []}
+            selected={[]}
+            onAdd={addCard}
+            onRoll={() => undefined}
+            variant="tray"
+            renderCard={(name) => (
+              <button
+                type="button"
+                className={`todo-tray-card ${highlight === `todo:${name}` ? "destination-pulse" : ""}`}
+                onPointerDown={(event) => startPointer(event, { name, from: { type: "todo", name } })}
+                onClick={() => setHeld({ name, from: { type: "todo", name } })}
+                onDoubleClick={() => setModalName(name)}
+              >
+                {images[name]?.thumbnail_url || images[name]?.image_url ? <img src={assetUrl(images[name]?.thumbnail_url || images[name]?.image_url)} alt="" draggable={false} /> : null}
+                <span>{cardLabel(name)}</span>
+              </button>
+            )}
+          />
+        </aside>
+      </div>
+      <section className="context-metrics">
+        <div className="context-metrics-heading">
+          <div>
+            <p className="eyebrow">CONTEXT METRICS</p>
+            <strong>{contextGroups.length} contexts</strong>
+          </div>
+          <div className="context-metrics-controls">
+            <div className="context-card-range">
+              <div className="context-card-range-label">
+                <span>Cards</span>
+                <strong>{contextMinCards}–{contextMaxCards}</strong>
+              </div>
+              <div className="context-range-track">
+                <div
+                  className="context-range-fill"
+                  style={{
+                    left: `${((contextMinCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
+                    right: `${100 - ((contextMaxCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
+                  }}
+                />
+                <input
+                  type="range"
+                  min={1}
+                  max={contextCountLimit}
+                  value={contextMinCards}
+                  aria-label="Minimum cards per context"
+                  onChange={(event) => setContextMinCards(Math.min(Number(event.target.value), contextMaxCards))}
+                />
+                <input
+                  type="range"
+                  min={1}
+                  max={contextCountLimit}
+                  value={contextMaxCards}
+                  aria-label="Maximum cards per context"
+                  onChange={(event) => setContextMaxCards(Math.max(Number(event.target.value), contextMinCards))}
+                />
+              </div>
+            </div>
+            <label className="context-board-filter">
+              <input
+                type="checkbox"
+                checked={onlyContextsWithBoardCards}
+                onChange={(event) => setOnlyContextsWithBoardCards(event.target.checked)}
+              />
+              <span>Has cards on board</span>
+            </label>
+            <label>
+              Sort
+              <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
+                <option value="count-desc">Most cards</option>
+                <option value="count-asc">Fewest cards</option>
+                <option value="name">Context name</option>
+              </select>
+            </label>
+            <input
+              value={contextFilter}
+              onChange={(event) => setContextFilter(event.target.value)}
+              placeholder="Filter contexts..."
+              aria-label="Filter contexts"
+            />
+          </div>
+        </div>
+        {contextGroups.length === 0 ? (
+          <p className="context-metrics-empty">No matching contexts.</p>
+        ) : (
+          <div className="context-groups">
+            {contextGroups.map(([context, cards]) => {
+              const expanded = expandedContexts.has(context);
+              return (
+                <article className="context-group" key={context}>
+                  <button
+                    type="button"
+                    className="context-group-toggle"
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedContexts((current) => {
+                      const next = new Set(current);
+                      if (next.has(context)) next.delete(context);
+                      else next.add(context);
+                      return next;
+                    })}
+                  >
+                    <span>{context} ({cards.length})</span>
+                    <b>{expanded ? "Collapse" : "Expand"}</b>
+                  </button>
+                  {expanded && (
+                    <div className="context-card-list">
+                      {cards.map((name) => {
+                        const inTodo = draft.todos.includes(name);
+                        const displayName = overrides[name]?.name
+                          || name.replace(/\s*\([^()]*\)\s*$/, "").trim()
+                          || name;
+                        const image = images[name];
+                        const source = image?.thumbnail_url || image?.image_url;
+                        return (
+                          <button type="button" className="context-card-button" key={name} onClick={() => setModalName(name)} title={name}>
+                            {source ? <img src={assetUrl(source)} alt="" draggable={false} /> : <span className="context-card-placeholder" />}
+                            <span className="context-card-name">{displayName}</span>
+                            <b className={inTodo ? "context-card-status todo" : "context-card-status board"} aria-label={inTodo ? "In TODO" : "On board"}>
+                              {inTodo ? "×" : "✓"}
+                            </b>
+                          </button>
+                        );
+                      })}
+                      {activeContextAdd === context ? (
+                        <form
+                          className="context-add-card"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void addCardToContext(context);
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            value={contextCardName}
+                            onChange={(event) => setContextCardName(event.target.value)}
+                            placeholder="Card name"
+                            aria-label={`New card name for ${context}`}
+                          />
+                          <div>
+                            <button type="submit">Add</button>
+                            <button type="button" onClick={() => {
+                              setActiveContextAdd(null);
+                              setContextCardName("");
+                            }}>Cancel</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          className="context-add-card context-add-button"
+                          aria-label={`Add card to ${context}`}
+                          onClick={() => {
+                            setActiveContextAdd(context);
+                            setContextCardName("");
+                          }}
+                        >
+                          <span>+</span>
+                          <b>Add card</b>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      {dragging && ghostRef.current === null && <div ref={(node) => { ghostRef.current = node; }} className="drag-ghost" style={{ transform: "translate(-1000px,-1000px)" }}>{dragging.name}</div>}
+      {dragging && ghostRef.current && <div className="drag-label">{dragging.name}</div>}
+      {modalName && <ImageModal
+        name={modalCardName(modalName)}
+        context={modalCardContext(modalName)}
+        isTodo={isDeleteAllowed(modalName)}
+        locationLabel={modalLocationLabel}
+        availableBoardSlots={modalAvailableSlots}
+        onClose={() => setModalName(null)}
+        onDeleted={() => deleteCard(modalName)}
+        onChanged={(image) => setImages((current) => ({
+          ...current,
+          [modalName]: image,
+        }))}
+        onEdited={(name, context) => editModalCard(modalName, name, context)}
+        onSendToTodo={modalPosition ? () => {
+          sendToTodo({ type: "board", row: modalPosition.row, col: modalPosition.col });
+          setModalName(null);
+        } : undefined}
+        onSendToBoard={modalInTodo ? (row, col) => {
+          placeAt({ type: "todo", name: modalName }, row, col);
+          setModalName(null);
+        } : undefined}
+      />}
+      <div className="sr-only" aria-live="polite">{announcement}</div>
+    </section>
+  );
+}

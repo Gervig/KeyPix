@@ -44,8 +44,9 @@ class PingFailingRedis(FakeRedis):
 
 
 class CountingProvider:
-    calls = 0
-    queries = []
+    def __init__(self):
+        self.calls = 0
+        self.queries = []
 
     async def search_images(self, query):
         self.calls += 1
@@ -64,7 +65,11 @@ class FailingProvider:
 
 
 def build_app():
-    return create_app(redis_client=FakeRedis(), provider=CountingProvider())
+    return create_app(
+        settings=Settings(use_manual_images=False),
+        redis_client=FakeRedis(),
+        provider=CountingProvider(),
+    )
 
 
 def test_health():
@@ -168,7 +173,7 @@ def test_batch_lookup_allows_cors_preflight():
             },
         )
     assert response.status_code == 200
-    assert response.headers["access-control-allow-methods"] == "GET, POST"
+    assert response.headers["access-control-allow-methods"] == "GET, POST, PUT, DELETE"
 
 
 def test_batch_lookup_accepts_full_board_plus_todos():

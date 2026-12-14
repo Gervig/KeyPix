@@ -24,6 +24,7 @@ export function EditBoardPage() {
   const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
   const [contextMinCards, setContextMinCards] = useState(1);
   const [contextMaxCards, setContextMaxCards] = useState(1);
+  const [onlyContextsWithBoardCards, setOnlyContextsWithBoardCards] = useState(false);
   const contextRangeInitialized = useRef(false);
   const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
   const [contextCardName, setContextCardName] = useState("");
@@ -283,15 +284,17 @@ export function EditBoardPage() {
       groups.set(context, cards);
     });
     const query = contextFilter.trim().toLowerCase();
+    const boardNames = new Set(draft.grid.flat().filter(Boolean));
     return Array.from(groups.entries())
       .filter(([context]) => !query || context.toLowerCase().includes(query))
       .filter(([, cards]) => cards.length >= contextMinCards && cards.length <= contextMaxCards)
+      .filter(([, cards]) => !onlyContextsWithBoardCards || cards.some((name) => boardNames.has(name)))
       .sort(([contextA, cardsA], [contextB, cardsB]) => {
         if (contextSort === "name") return contextA.localeCompare(contextB);
         if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
         return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
       });
-  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards]);
+  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, onlyContextsWithBoardCards]);
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
@@ -493,6 +496,14 @@ export function EditBoardPage() {
                 />
               </div>
             </div>
+            <label className="context-board-filter">
+              <input
+                type="checkbox"
+                checked={onlyContextsWithBoardCards}
+                onChange={(event) => setOnlyContextsWithBoardCards(event.target.checked)}
+              />
+              <span>Has cards on board</span>
+            </label>
             <label>
               Sort
               <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>

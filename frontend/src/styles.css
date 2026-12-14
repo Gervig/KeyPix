@@ -102,6 +102,8 @@
 .context-metrics-controls{display:flex;align-items:end;gap:8px}
 .context-metrics-controls label{display:grid;gap:4px;color:#969d92;font:10px "DM Mono",monospace}
 .context-metrics-controls select,.context-metrics-controls input{background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:8px}
+.context-metrics-controls .context-board-filter{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px;border:1px solid #42473e;border-radius:5px;white-space:nowrap}
+.context-metrics-controls .context-board-filter input{width:16px;height:16px;margin:0;padding:0;accent-color:#d6f25d}
 .context-card-range{width:220px;display:grid;gap:5px}
 .context-card-range-label{display:flex;justify-content:space-between;color:#969d92;font:10px "DM Mono",monospace}
 .context-card-range-label strong{color:#d6f25d}

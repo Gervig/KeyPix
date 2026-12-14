@@ -22,6 +22,11 @@ export function EditBoardPage() {
   const [contextFilter, setContextFilter] = useState("");
   const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-desc");
   const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
+  const [contextMinCards, setContextMinCards] = useState(1);
+  const [contextMaxCards, setContextMaxCards] = useState(1);
+  const contextRangeInitialized = useRef(false);
+  const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
+  const [contextCardName, setContextCardName] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
   const [overrides, setOverrides] = useState<Record<string, CardOverride>>({});
   const [modalName, setModalName] = useState<string | null>(null);
@@ -211,6 +216,15 @@ export function EditBoardPage() {
     }
   }
 
+  async function addCardToContext(context: string) {
+    const name = contextCardName.trim();
+    if (!name) return;
+    const fullName = context === "No context" ? name : `${name} (${context})`;
+    await addCard(fullName);
+    setContextCardName("");
+    setActiveContextAdd(null);
+  }
+
   async function deleteCard(name: string) {
     if (!window.confirm(`Delete "${name}"?`)) return;
     try {
@@ -238,12 +252,34 @@ export function EditBoardPage() {
     ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
     : draft?.todos;
 
+  const contextCountLimit = useMemo(() => {
+    if (!draft) return 1;
+    const counts = new Map<string, number>();
+    [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
+      const contextSource = overrides[name]?.context || name;
+      const context = contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "No context";
+      counts.set(context, (counts.get(context) || 0) + 1);
+    });
+    return Math.max(1, ...Array.from(counts.values()));
+  }, [draft, overrides]);
+
+  useEffect(() => {
+    if (!draft) return;
+    if (!contextRangeInitialized.current) {
+      setContextMaxCards(contextCountLimit);
+      contextRangeInitialized.current = true;
+    } else {
+      setContextMaxCards((current) => Math.min(current, contextCountLimit));
+      setContextMinCards((current) => Math.min(current, contextCountLimit));
+    }
+  }, [draft, contextCountLimit]);
+
   const contextGroups = useMemo(() => {
     if (!draft) return [];
     const groups = new Map<string, string[]>();
     [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
-      const match = name.match(/\(([^()]*)\)\s*$/);
-      const context = match?.[1]?.trim() || "No context";
+      const contextSource = overrides[name]?.context || name;
+      const context = contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "No context";
       const cards = groups.get(context) || [];
       cards.push(name);
       groups.set(context, cards);
@@ -251,12 +287,13 @@ export function EditBoardPage() {
     const query = contextFilter.trim().toLowerCase();
     return Array.from(groups.entries())
       .filter(([context]) => !query || context.toLowerCase().includes(query))
+      .filter(([, cards]) => cards.length >= contextMinCards && cards.length <= contextMaxCards)
       .sort(([contextA, cardsA], [contextB, cardsB]) => {
         if (contextSort === "name") return contextA.localeCompare(contextB);
         if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
         return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
       });
-  }, [draft, contextFilter, contextSort]);
+  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards]);
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
@@ -276,6 +313,18 @@ export function EditBoardPage() {
     const overrideContext = overrides[name]?.context;
     const contextSource = overrideContext || name;
     return contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
+  }
+
+  function editModalCard(name: string, nextName: string, nextContext: string) {
+    const trimmedName = nextName.trim() || modalCardName(name);
+    const trimmedContext = nextContext.trim();
+    const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
+    const nextOverrides = {
+      ...overrides,
+      [name]: { name: trimmedName, context: fullString },
+    };
+    setOverrides(nextOverrides);
+    localStorage.setItem("keypix-card-overrides", JSON.stringify(nextOverrides));
   }
 
   function isDeleteAllowed(name: string) {
@@ -406,6 +455,37 @@ export function EditBoardPage() {
             <strong>{contextGroups.length} contexts</strong>
           </div>
           <div className="context-metrics-controls">
+            <div className="context-card-range">
+              <div className="context-card-range-label">
+                <span>Cards</span>
+                <strong>{contextMinCards}–{contextMaxCards}</strong>
+              </div>
+              <div className="context-range-track">
+                <div
+                  className="context-range-fill"
+                  style={{
+                    left: `${((contextMinCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
+                    right: `${100 - ((contextMaxCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
+                  }}
+                />
+                <input
+                  type="range"
+                  min={1}
+                  max={contextCountLimit}
+                  value={contextMinCards}
+                  aria-label="Minimum cards per context"
+                  onChange={(event) => setContextMinCards(Math.min(Number(event.target.value), contextMaxCards))}
+                />
+                <input
+                  type="range"
+                  min={1}
+                  max={contextCountLimit}
+                  value={contextMaxCards}
+                  aria-label="Maximum cards per context"
+                  onChange={(event) => setContextMaxCards(Math.max(Number(event.target.value), contextMinCards))}
+                />
+              </div>
+            </div>
             <label>
               Sort
               <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
@@ -448,7 +528,9 @@ export function EditBoardPage() {
                     <div className="context-card-list">
                       {cards.map((name) => {
                         const inTodo = draft.todos.includes(name);
-                        const displayName = name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name;
+                        const displayName = overrides[name]?.name
+                          || name.replace(/\s*\([^()]*\)\s*$/, "").trim()
+                          || name;
                         const image = images[name];
                         const source = image?.thumbnail_url || image?.image_url;
                         return (
@@ -461,6 +543,43 @@ export function EditBoardPage() {
                           </button>
                         );
                       })}
+                      {activeContextAdd === context ? (
+                        <form
+                          className="context-add-card"
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void addCardToContext(context);
+                          }}
+                        >
+                          <input
+                            autoFocus
+                            value={contextCardName}
+                            onChange={(event) => setContextCardName(event.target.value)}
+                            placeholder="Card name"
+                            aria-label={`New card name for ${context}`}
+                          />
+                          <div>
+                            <button type="submit">Add</button>
+                            <button type="button" onClick={() => {
+                              setActiveContextAdd(null);
+                              setContextCardName("");
+                            }}>Cancel</button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          className="context-add-card context-add-button"
+                          aria-label={`Add card to ${context}`}
+                          onClick={() => {
+                            setActiveContextAdd(context);
+                            setContextCardName("");
+                          }}
+                        >
+                          <span>+</span>
+                          <b>Add card</b>
+                        </button>
+                      )}
                     </div>
                   )}
                 </article>
@@ -479,8 +598,11 @@ export function EditBoardPage() {
         availableBoardSlots={modalAvailableSlots}
         onClose={() => setModalName(null)}
         onDeleted={() => deleteCard(modalName)}
-        onChanged={() => undefined}
-        onEdited={() => undefined}
+        onChanged={(image) => setImages((current) => ({
+          ...current,
+          [modalName]: image,
+        }))}
+        onEdited={(name, context) => editModalCard(modalName, name, context)}
         onSendToTodo={modalPosition ? () => {
           sendToTodo({ type: "board", row: modalPosition.row, col: modalPosition.col });
           setModalName(null);

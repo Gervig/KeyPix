@@ -622,24 +622,46 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
       const dataUrl = String(reader.result || "");
       const base64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : "";
       setPreviewLoading(true);
-      const response = await fetch(`${API}/api/v1/images/upload`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: editedFullString, filename: file.name, content_base64: base64 }),
-      });
-      if (!response.ok) {
+      try {
+        const response = await fetch(`${API}/api/v1/images/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: editedFullString, filename: file.name, content_base64: base64 }),
+        });
+        if (!response.ok) {
+          setPreviewLoading(false);
+          if (response.status === 413) {
+            setSaveStatus("Image too large. Maximum upload size is 10 MB.");
+          } else {
+            let message = "Could not upload image";
+            try {
+              const error = await response.json();
+              if (typeof error.detail === "string") message = error.detail;
+            } catch {}
+            setSaveStatus(message);
+          }
+          return;
+        }
+        const saved = await response.json();
+        const value = String(saved.image_url || "");
+        if (!value) {
+          setPreviewLoading(false);
+          setSaveStatus("Could not upload image");
+          return;
+        }
+        const absolute = assetUrl(value) as string;
+        setOptions((current) => ({
+          active: { image_url: absolute, thumbnail_url: absolute, manual: true, crop },
+          results: [{ provider: "manual", title: file.name, image_url: absolute, thumbnail_url: absolute }, ...current.results.filter((item) => assetUrl(item.image_url) !== absolute)],
+        }));
+        setIndex(0);
         setPreviewLoading(false);
-        return;
+        setSaveStatus("Image uploaded");
+        onChanged({ image_url: absolute, thumbnail_url: absolute, manual: true, crop });
+      } catch {
+        setPreviewLoading(false);
+        setSaveStatus("Could not upload image");
       }
-      const saved = await response.json();
-      const value = saved.image_url;
-      const absolute = `${API}${value}?v=${Date.now()}`;
-      setOptions((current) => ({
-        active: { image_url: value, thumbnail_url: value, manual: true, crop },
-        results: [{ provider: "manual", title: file.name, image_url: value, thumbnail_url: value }, ...current.results.filter((item) => item.image_url !== value)],
-      }));
-      setIndex(0);
-      onChanged({ image_url: absolute, thumbnail_url: absolute, manual: true, crop });
     };
     reader.readAsDataURL(file);
   }

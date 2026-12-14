@@ -376,14 +376,18 @@ function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensi
   />;
 }
 
-export function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDeleted }: {
+export function ImageModal({ name, context, isTodo, locationLabel, availableBoardSlots, onClose, onChanged, onEdited, onDeleted, onSendToTodo, onSendToBoard }: {
   name: string;
   context: string;
   isTodo: boolean;
+  locationLabel?: string;
+  availableBoardSlots?: Array<{ row: number; col: number; ref: string; tier: number }>;
   onClose: () => void;
   onChanged: (image: ImageResult) => void;
   onEdited: (name: string, context: string) => void;
   onDeleted: () => void;
+  onSendToTodo?: () => void;
+  onSendToBoard?: (row: number, col: number) => void;
 }) {
   type Options = { active: ImageResult | null; results: Result[] };
   const [editedName, setEditedName] = useState(name);
@@ -407,6 +411,9 @@ export function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [saveStatus, setSaveStatus] = useState("");
   const [saving, setSaving] = useState(false);
+  const [tierPickerOpen, setTierPickerOpen] = useState(false);
+  const [moveConfirm, setMoveConfirm] = useState<{ kind: "todo" } | { kind: "board"; row: number; col: number; ref: string } | null>(null);
+  const boardSlots = availableBoardSlots || [];
   const result = options.results[index];
   let preview = result?.local_path
     ? `${API}/comparison-files/${result.local_path.replace(/^\/+/, "")}`
@@ -847,6 +854,48 @@ export function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited
           <div className="card-details-fields">
             <label>Card name<input type="text" value={editedName} onChange={(event) => setEditedName(event.target.value)} /></label>
             <label>Context<input type="text" value={editedContext} onChange={(event) => setEditedContext(event.target.value)} /></label>
+            {locationLabel && <p className="card-location-label">{locationLabel}</p>}
+            {onSendToTodo && <button type="button" className="card-move-button" onClick={() => setMoveConfirm({ kind: "todo" })}>Send to TODO</button>}
+            {onSendToBoard && (
+              <>
+                <button
+                  type="button"
+                  className="card-move-button"
+                  disabled={boardSlots.length === 0}
+                  onClick={() => setTierPickerOpen((current) => !current)}
+                >
+                  Send to board
+                </button>
+                {tierPickerOpen && boardSlots.length > 0 && (
+                  <div className="tier-picker" role="dialog" aria-label="Choose a tier">
+                    <strong>Which tier?</strong>
+                    <div>{boardSlots.map((slot) => (
+                      <button
+                        type="button"
+                        key={`${slot.row}:${slot.col}`}
+                        onClick={() => setMoveConfirm({ kind: "board", row: slot.row, col: slot.col, ref: slot.ref })}
+                      >
+                        {slot.ref}
+                      </button>
+                    ))}</div>
+                  </div>
+                )}
+              </>
+            )}
+            {moveConfirm && (
+              <div className="move-confirm" role="alertdialog" aria-label="Confirm card move">
+                <strong>{moveConfirm.kind === "todo" ? "Send this card to TODO?" : `Send this card to ${moveConfirm.ref}?`}</strong>
+                <div>
+                  <button type="button" onClick={() => {
+                    if (moveConfirm.kind === "todo") onSendToTodo?.();
+                    else onSendToBoard?.(moveConfirm.row, moveConfirm.col);
+                    setMoveConfirm(null);
+                    setTierPickerOpen(false);
+                  }}>Confirm</button>
+                  <button type="button" onClick={() => setMoveConfirm(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
             {isTodo && <button type="button" className="delete-card-button" onClick={onDeleted}>Delete card</button>}
           </div>
           <button type="button" onClick={saveImage} disabled={saving}>{saving ? "Saving..." : "Save"}</button>

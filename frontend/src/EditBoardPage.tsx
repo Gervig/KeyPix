@@ -19,6 +19,9 @@ export function EditBoardPage() {
   const [dragging, setDragging] = useState<Held | null>(null);
   const [search, setSearch] = useState("");
   const [todoSearch, setTodoSearch] = useState("");
+  const [contextFilter, setContextFilter] = useState("");
+  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-desc");
+  const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
   const [overrides, setOverrides] = useState<Record<string, CardOverride>>({});
   const [modalName, setModalName] = useState<string | null>(null);
@@ -235,18 +238,67 @@ export function EditBoardPage() {
     ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
     : draft?.todos;
 
+  const contextGroups = useMemo(() => {
+    if (!draft) return [];
+    const groups = new Map<string, string[]>();
+    [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
+      const match = name.match(/\(([^()]*)\)\s*$/);
+      const context = match?.[1]?.trim() || "No context";
+      const cards = groups.get(context) || [];
+      cards.push(name);
+      groups.set(context, cards);
+    });
+    const query = contextFilter.trim().toLowerCase();
+    return Array.from(groups.entries())
+      .filter(([context]) => !query || context.toLowerCase().includes(query))
+      .sort(([contextA, cardsA], [contextB, cardsB]) => {
+        if (contextSort === "name") return contextA.localeCompare(contextB);
+        if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
+        return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
+      });
+  }, [draft, contextFilter, contextSort]);
+
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
   const rows = diamondRows(draft.grid);
 
   function cardLabel(name: string) {
-    return overrides[name]?.context || overrides[name]?.name || name;
+    return name;
   }
 
   function isDeleteAllowed(name: string) {
     if (!saved || !draft) return false;
     return saved.todos.some((item) => item === name) && draft.todos.some((item) => item === name);
   }
+
+  function getModalPosition(name: string) {
+    if (!draft) return null;
+    for (let row = 0; row < draft.grid.length; row += 1) {
+      for (let col = 0; col < draft.grid[row].length; col += 1) {
+        if (draft.grid[row][col] === name) return { row, col };
+      }
+    }
+    return null;
+  }
+
+  const modalPosition = modalName ? getModalPosition(modalName) : null;
+  const modalInTodo = modalName ? draft.todos.some((name) => name === modalName) : false;
+  const modalLocationLabel = modalName
+    ? modalPosition
+      ? `${slotRef(modalPosition.row, modalPosition.col)} · tier ${tierOf(modalPosition.row, modalPosition.col, size)} · ${pointsOf(modalPosition.row, modalPosition.col, size)} pts`
+      : "TODO · not on board"
+    : undefined;
+  const modalAvailableSlots = modalName
+    ? draft.grid.flatMap((row, rowIndex) => row.map((name, colIndex) => ({
+      row: rowIndex,
+      col: colIndex,
+      name,
+      ref: slotRef(rowIndex, colIndex),
+      tier: tierOf(rowIndex, colIndex, size),
+    })).filter((slot) => !slot.name))
+      .sort((a, b) => a.tier - b.tier)
+    : [];
+
 
   return (
     <section className="edit-board-page">
@@ -335,16 +387,96 @@ export function EditBoardPage() {
           />
         </aside>
       </div>
+      <section className="context-metrics">
+        <div className="context-metrics-heading">
+          <div>
+            <p className="eyebrow">CONTEXT METRICS</p>
+            <strong>{contextGroups.length} contexts</strong>
+          </div>
+          <div className="context-metrics-controls">
+            <label>
+              Sort
+              <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
+                <option value="count-desc">Most cards</option>
+                <option value="count-asc">Fewest cards</option>
+                <option value="name">Context name</option>
+              </select>
+            </label>
+            <input
+              value={contextFilter}
+              onChange={(event) => setContextFilter(event.target.value)}
+              placeholder="Filter contexts..."
+              aria-label="Filter contexts"
+            />
+          </div>
+        </div>
+        {contextGroups.length === 0 ? (
+          <p className="context-metrics-empty">No matching contexts.</p>
+        ) : (
+          <div className="context-groups">
+            {contextGroups.map(([context, cards]) => {
+              const expanded = expandedContexts.has(context);
+              return (
+                <article className="context-group" key={context}>
+                  <button
+                    type="button"
+                    className="context-group-toggle"
+                    aria-expanded={expanded}
+                    onClick={() => setExpandedContexts((current) => {
+                      const next = new Set(current);
+                      if (next.has(context)) next.delete(context);
+                      else next.add(context);
+                      return next;
+                    })}
+                  >
+                    <span>{context} ({cards.length})</span>
+                    <b>{expanded ? "Collapse" : "Expand"}</b>
+                  </button>
+                  {expanded && (
+                    <div className="context-card-list">
+                      {cards.map((name) => {
+                        const inTodo = draft.todos.includes(name);
+                        const displayName = name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name;
+                        const image = images[name];
+                        const source = image?.thumbnail_url || image?.image_url;
+                        return (
+                          <button type="button" className="context-card-button" key={name} onClick={() => setModalName(name)} title={name}>
+                            {source ? <img src={assetUrl(source)} alt="" draggable={false} /> : <span className="context-card-placeholder" />}
+                            <span className="context-card-name">{displayName}</span>
+                            <b className={inTodo ? "context-card-status todo" : "context-card-status board"} aria-label={inTodo ? "In TODO" : "On board"}>
+                              {inTodo ? "×" : "✓"}
+                            </b>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
       {dragging && ghostRef.current === null && <div ref={(node) => { ghostRef.current = node; }} className="drag-ghost" style={{ transform: "translate(-1000px,-1000px)" }}>{dragging.name}</div>}
       {dragging && ghostRef.current && <div className="drag-label">{dragging.name}</div>}
       {modalName && <ImageModal
-        name={cardLabel(modalName)}
+        name={modalName}
         context={modalName.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || ""}
         isTodo={isDeleteAllowed(modalName)}
+        locationLabel={modalLocationLabel}
+        availableBoardSlots={modalAvailableSlots}
         onClose={() => setModalName(null)}
         onDeleted={() => deleteCard(modalName)}
         onChanged={() => undefined}
         onEdited={() => undefined}
+        onSendToTodo={modalPosition ? () => {
+          sendToTodo({ type: "board", row: modalPosition.row, col: modalPosition.col });
+          setModalName(null);
+        } : undefined}
+        onSendToBoard={modalInTodo ? (row, col) => {
+          placeAt({ type: "todo", name: modalName }, row, col);
+          setModalName(null);
+        } : undefined}
       />}
       <div className="sr-only" aria-live="polite">{announcement}</div>
     </section>

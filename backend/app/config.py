@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     icrawler_data_dir: str = "data/comparison"
     icrawler_timeout_seconds: float = Field(default=60, gt=0)
     board_file: str = "docs/diamond_tier_list.xlsx"
+    board_state_file: str = "data/board_state.json"
     provider_timeout_seconds: float = Field(default=8, gt=0)
     cors_origins: str = "http://localhost:5173"
     use_manual_images: bool = True

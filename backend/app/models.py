@@ -49,6 +49,17 @@ class ImageBatchResponse(BaseModel):
 class BoardResponse(BaseModel):
     grid: list[list[str]]
     todos: list[str]
+    revision: int
+
+
+class BoardLayoutRequest(BaseModel):
+    grid: list[list[str]]
+    todos: list[str]
+    base_revision: int
+
+
+class BoardTodoRequest(BaseModel):
+    name: str
 
 
 class ImageSelectionRequest(BaseModel):

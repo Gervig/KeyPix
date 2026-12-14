@@ -23,8 +23,11 @@ from PIL import Image, ImageOps
 from .cache import ImageCache
 from .config import Settings, get_settings
 from .board import load_board
+from .board_store import BoardStateCorrupt, BoardStore
 from .models import (
     BoardResponse,
+    BoardLayoutRequest,
+    BoardTodoRequest,
     ComparisonResult,
     CropRect,
     ImageBatchRequest,
@@ -84,6 +87,13 @@ def create_app(
     ).resolve()
     manual_images_path.parent.mkdir(parents=True, exist_ok=True)
     board_path = (Path(__file__).resolve().parents[2] / settings.board_file).resolve()
+    board_state_path = (
+        Path(__file__).resolve().parents[2] / settings.board_state_file
+    ).resolve()
+    board_store = BoardStore(
+        board_state_path,
+        lambda: load_board(board_path),
+    )
 
     def manual_key(query: str) -> str:
         search_query = image_query(query) or query
@@ -153,7 +163,7 @@ def create_app(
     application.add_middleware(
         CORSMiddleware,
         allow_origins=[origin.strip() for origin in settings.cors_origins.split(",") if origin.strip()],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["*"],
     )
 
@@ -246,6 +256,7 @@ def create_app(
                         cached=False,
                         image_url=str(manual_entry["value"]),
                         thumbnail_url=str(manual_entry["value"]),
+                        title=query,
                         manual=True,
                         crop=crop_from_entry(manual_entry),
                     )
@@ -624,11 +635,66 @@ def create_app(
     @application.get("/api/v1/board", response_model=BoardResponse)
     async def board():
         try:
-            grid, todos = load_board(board_path)
+            state = await board_store.read()
+        except BoardStateCorrupt as exc:
+            logger.exception("Could not read board state")
+            raise HTTPException(status_code=500, detail=str(exc))
         except (OSError, KeyError, ValueError, ET.ParseError) as exc:
-            logger.exception("Could not load board workbook: %s", exc)
+            logger.exception("Could not seed board workbook: %s", exc)
             raise HTTPException(status_code=500, detail="Board data is unavailable")
-        return BoardResponse(grid=grid, todos=todos)
+        return BoardResponse(
+            grid=state["grid"],
+            todos=state["todos"],
+            revision=state["revision"],
+        )
+
+    @application.put("/api/v1/board/layout", response_model=BoardResponse)
+    async def update_board_layout(payload: BoardLayoutRequest):
+        try:
+            state, reason, current = await board_store.mutate_layout(
+                payload.grid,
+                payload.todos,
+                payload.base_revision,
+            )
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "stale":
+            raise HTTPException(
+                status_code=409,
+                detail={"message": "Board layout changed elsewhere", "board": current},
+            )
+        if reason == "shape":
+            raise HTTPException(status_code=422, detail="Grid must be an N x N square")
+        if reason == "cards":
+            raise HTTPException(
+                status_code=422,
+                detail="Layout must preserve the exact set and count of cards",
+            )
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.post("/api/v1/board/todos", response_model=BoardResponse)
+    async def add_board_todo(payload: BoardTodoRequest):
+        try:
+            state, reason, current = await board_store.add_todo(payload.name)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "blank":
+            raise HTTPException(status_code=422, detail="TODO name cannot be blank")
+        if reason == "duplicate":
+            raise HTTPException(status_code=409, detail="A card with that name already exists")
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.delete("/api/v1/board/todos", response_model=BoardResponse)
+    async def delete_board_todo(name: str = Query(...)):
+        try:
+            state, reason, current = await board_store.delete_todo(name)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "board":
+            raise HTTPException(status_code=409, detail="Move this card to TODO before deleting")
+        if reason == "unknown":
+            raise HTTPException(status_code=404, detail="TODO card not found")
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
 
     return application

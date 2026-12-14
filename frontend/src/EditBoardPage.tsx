@@ -266,6 +266,18 @@ export function EditBoardPage() {
     return name;
   }
 
+  function modalCardName(name: string) {
+    return overrides[name]?.name
+      || name.replace(/\s*\([^()]*\)\s*$/, "").trim()
+      || name;
+  }
+
+  function modalCardContext(name: string) {
+    const overrideContext = overrides[name]?.context;
+    const contextSource = overrideContext || name;
+    return contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
+  }
+
   function isDeleteAllowed(name: string) {
     if (!saved || !draft) return false;
     return saved.todos.some((item) => item === name) && draft.todos.some((item) => item === name);
@@ -460,8 +472,8 @@ export function EditBoardPage() {
       {dragging && ghostRef.current === null && <div ref={(node) => { ghostRef.current = node; }} className="drag-ghost" style={{ transform: "translate(-1000px,-1000px)" }}>{dragging.name}</div>}
       {dragging && ghostRef.current && <div className="drag-label">{dragging.name}</div>}
       {modalName && <ImageModal
-        name={modalName}
-        context={modalName.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || ""}
+        name={modalCardName(modalName)}
+        context={modalCardContext(modalName)}
         isTodo={isDeleteAllowed(modalName)}
         locationLabel={modalLocationLabel}
         availableBoardSlots={modalAvailableSlots}

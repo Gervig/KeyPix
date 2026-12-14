@@ -25,7 +25,8 @@ flowchart LR
     Remote["Remote image URLs"]
 
     Browser -->|"GET /api/v1/board"| API
-    API -->|"read workbook"| Workbook
+    API -->|"seed if missing"| Workbook
+    API <-->|"read/write JSON state"| BoardState["backend/data/board_state.json"]
     Browser -->|"POST /api/v1/images"| API
     API <-->|"cache get/set"| Redis
     API -->|"cache miss"| DDGS
@@ -49,14 +50,17 @@ The frontend entry point is
 [`frontend/src/main.tsx`](../frontend/src/main.tsx). It contains the current
 application views:
 
-- **Grid board** calls `GET /api/v1/board`, then sends the board labels and
-  browser-local TODO labels to `POST /api/v1/images`.
+- **Grid board** calls `GET /api/v1/board`, then sends board and server TODO
+  labels to `POST /api/v1/images`.
+- **Edit board** maintains a local draft, supports undo/redo and drag/click
+  moves, and saves layouts through `PUT /api/v1/board/layout`.
 - **Search lab** calls `GET /api/v1/compare` and displays DDGS and
   `icrawler_bing` results side by side.
 - The API origin is configured with `VITE_API_BASE_URL`, falling back to
   `http://localhost:8000`.
-- User-created TODO labels are stored in browser `localStorage` under
-  `keypix-todos`; they are not stored in the backend or Redis.
+- The workbook seeds `backend/data/board_state.json` once. Afterwards board
+  layout and TODO mutations are persisted there with revisions and atomic writes.
+- Browser-local TODO keys are migrated to the server once, then removed.
 
 The board requests one batch rather than making one browser request per cell.
 The backend returns a map keyed by the original query so the UI can preserve
@@ -78,7 +82,10 @@ The main API surfaces are:
 | --- | --- | --- |
 | `GET /health` | Process health check | No |
 | `GET /ready` | Checks that Redis responds to `PING` | Indirectly |
-| `GET /api/v1/board` | Reads the workbook and returns the grid/TODO seed data | No |
+| `GET /api/v1/board` | Reads or seeds persisted board state | No |
+| `PUT /api/v1/board/layout` | Atomically saves a revised layout at a base revision | No |
+| `POST /api/v1/board/todos` | Appends a server TODO and increments revision | No |
+| `DELETE /api/v1/board/todos?name=...` | Deletes a TODO only; board cards require moving to TODO first | No |
 | `GET /api/v1/image?q=...` | One normal image lookup | Yes |
 | `POST /api/v1/images` | Batched normal lookups used by the board | Yes |
 | `GET /api/v1/compare?q=...&limit=...` | Live DDGS/icrawler comparison | No |
@@ -100,8 +107,8 @@ The main API surfaces are:
 ### Board load
 
 1. The browser requests `/api/v1/board`.
-2. The backend loads the 20 × 20 workbook grid and its initial TODO entries.
-3. The browser flattens the grid and combines it with browser-local TODOs.
+2. The backend seeds `board_state.json` from the workbook only if that file is missing.
+3. The browser receives the persisted grid, TODOs, and revision.
 4. The browser posts the labels to `/api/v1/images`.
 5. The backend removes empty queries and workbook parenthetical suffixes,
    deduplicates the resulting search queries, and looks up each unique query.

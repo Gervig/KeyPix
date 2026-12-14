@@ -6,17 +6,18 @@ import { useBoard } from "./boardApi";
 import { diamondRows as buildDiamondRows } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
+import { EditBoardPage } from "./EditBoardPage";
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
-type BoardData = { grid: string[][]; todos: string[] };
+type BoardData = { grid: string[][]; todos: string[]; revision: number };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // The API returns saved files as relative "/uploads/..." paths; the browser must load them from the API origin.
-const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
+export const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
-type CardOverride = { name: string; context: string };
+export type CardOverride = { name: string; context: string };
 
 function readCardOverrides(): Record<string, CardOverride> {
   try { return JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}"); }
@@ -55,10 +56,23 @@ function fetchJson<T>(key: string, input: RequestInfo | URL, init?: RequestInit)
 }
 
 function App() {
-  const [page, setPage] = useState<"board" | "games">("board");
+  const hashPage = () => {
+    const hash = window.location.hash.slice(1);
+    return hash === "games" || hash === "edit" ? hash : "board";
+  };
+  const [page, setPage] = useState<"board" | "games" | "edit">(hashPage);
+  function navigate(next: "board" | "games" | "edit") {
+    setPage(next);
+    window.location.hash = next;
+  }
+  useEffect(() => {
+    const onHash = () => setPage(hashPage());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   return <main>
-    <header><button className="brand" onClick={() => setPage("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => setPage("board")}>Grid board</button><button className={page === "games" ? "active" : ""} onClick={() => setPage("games")}>Games</button></nav></header>
-    {page === "board" ? <Board /> : <Games />}
+    <header><button className="brand" onClick={() => navigate("board")}><span className="mark">K</span><span className="wordmark">KeyPix</span></button><nav><button className={page === "board" ? "active" : ""} onClick={() => navigate("board")}>Grid board</button><button className={page === "edit" ? "active" : ""} onClick={() => navigate("edit")}>Edit board</button><button className={page === "games" ? "active" : ""} onClick={() => navigate("games")}>Games</button></nav></header>
+    {page === "board" ? <Board /> : page === "edit" ? <EditBoardPage /> : <Games />}
   </main>;
 }
 
@@ -179,7 +193,7 @@ function Board() {
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
     {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((fullName, index) => <div className="selection-item" key={`${fullName}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected onOpen={() => setModalName(fullName)} /></div>)}</div></section>}
-    <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
+    <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => { window.location.hash = "edit"; }}>Edit board ↗</button><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} overrides={cardOverrides} onOpen={setModalName} />
     <TodoSection
       todos={todos}
@@ -362,7 +376,7 @@ function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensi
   />;
 }
 
-function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDeleted }: {
+export function ImageModal({ name, context, isTodo, onClose, onChanged, onEdited, onDeleted }: {
   name: string;
   context: string;
   isTodo: boolean;
@@ -980,7 +994,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!board) return;
-    const queries = board.grid.flat();
+    const queries = board.grid.flat().filter(Boolean);
     fetchJson<{ results?: Record<string, ImageResult | null> }>(
       "maze-images",
       `${API}/api/v1/images`,
@@ -1020,7 +1034,9 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!board || !mazeMode) return;
     const random = seededRandom(seed);
     const boardSize = board.grid.length;
-    const sourceIndexes = Array.from({ length: boardSize * boardSize }, (_, sourceIndex) => {
+    const sourceIndexes = board.grid.flatMap((row, rowIndex) =>
+      row.map((name, columnIndex) => name ? rowIndex * boardSize + columnIndex : -1)
+    ).filter((sourceIndex) => sourceIndex >= 0).map((sourceIndex) => {
       const sourceRow = Math.floor(sourceIndex / boardSize);
       const sourceColumn = sourceIndex % boardSize;
       const tier = (boardSize - 1) * 2 - (sourceRow + sourceColumn) + 1;
@@ -1346,7 +1362,7 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     if (!board) return;
-    const queries = board.grid.flat();
+    const queries = board.grid.flat().filter(Boolean);
     fetchJson<{ results?: Record<string, ImageResult | null> }>(
       "game-images",
       `${API}/api/v1/images`,
@@ -1356,8 +1372,15 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
 
   function rollCards() {
     if (!board) return;
-    const total = board.grid.flat().length;
-    const indexes = Array.from({ length: total }, (_, index) => index);
+    const indexes = board.grid.flatMap((row, rowIndex) =>
+      row.map((name, colIndex) => name ? rowIndex * board.grid.length + colIndex : -1).filter((index) => index >= 0)
+    );
+    if (!indexes.length) {
+      setRoll([]);
+      setSelected([]);
+      setComboEffect(null);
+      return;
+    }
     for (let index = indexes.length - 1; index > 0; index -= 1) {
       const swap = Math.floor(Math.random() * (index + 1));
       [indexes[index], indexes[swap]] = [indexes[swap], indexes[index]];

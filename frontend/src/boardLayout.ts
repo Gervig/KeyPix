@@ -109,7 +109,6 @@ export function diffMoves(base: BoardState, draft: BoardState): MoveDiff[] {
     const before = basePositions.get(card);
     const after = draftPositions.get(card);
     if (before && after && before.row === after.row && before.col === after.col) return;
-    if (!before && after) return;
     if (before === after) return;
     if (before === null && after === null) return;
     let from = "TODO";

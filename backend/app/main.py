@@ -96,8 +96,7 @@ def create_app(
     )
 
     def manual_key(query: str) -> str:
-        search_query = image_query(query) or query
-        return normalize_query(search_query)
+        return normalize_query(query)
 
     def read_manual_images() -> dict[str, dict[str, Any]]:
         if not manual_images_path.exists():
@@ -116,7 +115,11 @@ def create_app(
         )
 
     def get_manual_entry(query: str) -> dict[str, Any] | None:
-        entry = read_manual_images().get(manual_key(query))
+        values = read_manual_images()
+        entry = values.get(manual_key(query))
+        if entry is None:
+            legacy_key = normalize_query(image_query(query) or query)
+            entry = values.get(legacy_key)
         if not isinstance(entry, dict):
             return None
         value = entry.get("value")
@@ -240,15 +243,16 @@ def create_app(
         provider_failures = 0
         provider_duration_ms = 0.0
         query_map = {
-            query: image_query(query)
+            query: query
             for query in request.queries
-            if query.strip() and image_query(query)
+            if query.strip()
         }
         unique_queries = list(dict.fromkeys(query_map.values()))
 
         async def lookup(query: str):
             async with semaphore:
                 nonlocal cache_hits, cache_misses, provider_failures, provider_duration_ms
+                search_query = image_query(query)
                 manual_entry = get_manual_entry(query)
                 if settings.use_manual_images and manual_entry and manual_entry.get("value"):
                     response = ImageResponse(
@@ -261,7 +265,7 @@ def create_app(
                         crop=crop_from_entry(manual_entry),
                     )
                     return query, response
-                cached = await app_request.app.state.cache.get(query)
+                cached = await app_request.app.state.cache.get(search_query)
                 if cached:
                     cache_hits += 1
                     response = ImageResponse(
@@ -273,7 +277,7 @@ def create_app(
                 cache_misses += 1
                 started = perf_counter()
                 try:
-                    result = await provider.search_images(query)
+                    result = await provider.search_images(search_query)
                 except ProviderError:
                     provider_failures += 1
                     provider_duration_ms += (perf_counter() - started) * 1000
@@ -282,7 +286,7 @@ def create_app(
                 if result is None:
                     return query, None
                 try:
-                    await app_request.app.state.cache.put(query, result)
+                    await app_request.app.state.cache.put(search_query, result)
                 except Exception:
                     logger.exception("Could not cache batch image result")
                 return query, ImageResponse(query=query, cached=False, **result.model_dump())

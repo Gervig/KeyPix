@@ -29,12 +29,13 @@ function cardName(fullName: string, overrides: Record<string, CardOverride>) {
 }
 
 function fullCardContext(fullName: string, overrides: Record<string, CardOverride>) {
-  return overrides[fullName]?.context || fullName;
+  return fullName;
 }
 
 function parentheticalContext(fullName: string, overrides: Record<string, CardOverride>) {
-  const fullString = fullCardContext(fullName, overrides);
-  return fullString.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
+  const overrideContext = overrides[fullName]?.context;
+  if (overrideContext) return overrideContext.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || overrideContext;
+  return fullName.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
 }
 
 function cardLabel(fullName: string, overrides: Record<string, CardOverride>) {
@@ -156,7 +157,7 @@ function Board() {
     const trimmedName = name.trim() || cardName(original, cardOverrides);
     const trimmedContext = context.trim();
     const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
-    const next = { ...cardOverrides, [original]: { name: trimmedName, context: fullString } };
+    const next = { ...cardOverrides, [original]: { name: trimmedName, context: trimmedContext } };
     setCardOverrides(next);
     localStorage.setItem("keypix-card-overrides", JSON.stringify(next));
   }

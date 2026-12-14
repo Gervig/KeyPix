@@ -256,8 +256,7 @@ export function EditBoardPage() {
     if (!draft) return 1;
     const counts = new Map<string, number>();
     [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
-      const contextSource = overrides[name]?.context || name;
-      const context = contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "No context";
+      const context = getCardContext(name) || "No context";
       counts.set(context, (counts.get(context) || 0) + 1);
     });
     return Math.max(1, ...Array.from(counts.values()));
@@ -278,8 +277,7 @@ export function EditBoardPage() {
     if (!draft) return [];
     const groups = new Map<string, string[]>();
     [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
-      const contextSource = overrides[name]?.context || name;
-      const context = contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "No context";
+      const context = getCardContext(name) || "No context";
       const cards = groups.get(context) || [];
       cards.push(name);
       groups.set(context, cards);
@@ -303,6 +301,17 @@ export function EditBoardPage() {
     return name;
   }
 
+  function getCardContext(name: string) {
+    if (Object.prototype.hasOwnProperty.call(overrides, name)) {
+      const overrideContext = overrides[name]?.context?.trim() || "";
+      const match = overrideContext.match(/\(([^()]*)\)\s*$/);
+      return (match?.[1]?.trim() || overrideContext).trim();
+    }
+    const contextSource = name;
+    const match = contextSource.match(/\(([^()]*)\)\s*$/);
+    return (match?.[1]?.trim() || "").trim();
+  }
+
   function modalCardName(name: string) {
     return overrides[name]?.name
       || name.replace(/\s*\([^()]*\)\s*$/, "").trim()
@@ -310,9 +319,7 @@ export function EditBoardPage() {
   }
 
   function modalCardContext(name: string) {
-    const overrideContext = overrides[name]?.context;
-    const contextSource = overrideContext || name;
-    return contextSource.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() || "";
+    return getCardContext(name);
   }
 
   function editModalCard(name: string, nextName: string, nextContext: string) {
@@ -321,7 +328,7 @@ export function EditBoardPage() {
     const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
     const nextOverrides = {
       ...overrides,
-      [name]: { name: trimmedName, context: fullString },
+      [name]: { name: trimmedName, context: trimmedContext },
     };
     setOverrides(nextOverrides);
     localStorage.setItem("keypix-card-overrides", JSON.stringify(nextOverrides));

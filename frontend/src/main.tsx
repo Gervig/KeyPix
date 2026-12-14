@@ -1,7 +1,11 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, StrictMode, memo, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
+import { useBoard } from "./boardApi";
+import { diamondRows as buildDiamondRows } from "./boardLayout";
+import { TodoSection } from "./TodoSection";
+import { ZoomPanViewport } from "./ZoomPanViewport";
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
@@ -59,41 +63,19 @@ function App() {
 }
 
 function Board() {
-  const [board, setBoard] = useState<BoardData | null>(null);
+  const boardApi = useBoard();
+  const board = boardApi.board;
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
   const [modalName, setModalName] = useState<string | null>(null);
   const [cardOverrides, setCardOverrides] = useState<Record<string, CardOverride>>(readCardOverrides);
-  const [deletedTodos, setDeletedTodos] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem("keypix-deleted-todos") || "[]"); }
-    catch { return []; }
-  });
   const [randomCount, setRandomCount] = useState(12);
   const [selected, setSelected] = useState<number[]>([]);
   const [todoSelected, setTodoSelected] = useState<number[]>([]);
   const [boardFullscreen, setBoardFullscreen] = useState(false);
   const [newTodo, setNewTodo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [loading, setLoading] = useState(true);
-  const boardRequest = useRef(0);
   const imageRequest = useRef(0);
-  const todos = useMemo(() => {
-    const saved = localStorage.getItem("keypix-todos");
-    const custom: string[] = saved ? JSON.parse(saved) : [];
-    return board ? [...board.todos, ...custom].filter((name) => !deletedTodos.includes(name)) : [];
-  }, [board, deletedTodos]);
-
-  useEffect(() => {
-    const requestId = ++boardRequest.current;
-    let active = true;
-    fetchJson<BoardData>("board", `${API}/api/v1/board`)
-      .then((data) => {
-        if (active && requestId === boardRequest.current) setBoard(data);
-      })
-      .catch(() => {
-        if (active && requestId === boardRequest.current) setLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
+  const todos = board?.todos || [];
   useEffect(() => {
     if (!board) return;
     const requestId = ++imageRequest.current;
@@ -133,10 +115,7 @@ function Board() {
           return changed ? next : current;
         });
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (active && requestId === imageRequest.current) setLoading(false);
-      });
+      .catch(() => undefined);
     return () => { active = false; };
   }, [board, todos, cardOverrides]);
 
@@ -148,14 +127,16 @@ function Board() {
     }
     return indexes.slice(0, Math.min(count, total)).sort((a, b) => a - b);
   }
-  function addTodo(event: React.FormEvent) {
+  async function addTodo(event: React.FormEvent) {
     event.preventDefault();
     const value = newTodo.trim();
     if (!value) return;
-    const saved = JSON.parse(localStorage.getItem("keypix-todos") || "[]");
-    localStorage.setItem("keypix-todos", JSON.stringify([...saved, value]));
-    setNewTodo("");
-    setBoard((current) => current ? { ...current } : current);
+    try {
+      await boardApi.addTodo(value);
+      setNewTodo("");
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not add TODO");
+    }
   }
   function editCard(original: string, name: string, context: string) {
     const trimmedName = name.trim() || cardName(original, cardOverrides);
@@ -165,15 +146,13 @@ function Board() {
     setCardOverrides(next);
     localStorage.setItem("keypix-card-overrides", JSON.stringify(next));
   }
-  function deleteTodo(name: string) {
+  async function deleteTodo(name: string) {
     if (!window.confirm("Are you sure?")) return;
-    const nextDeleted = [...deletedTodos.filter((item) => item !== name), name];
-    setDeletedTodos(nextDeleted);
-    localStorage.setItem("keypix-deleted-todos", JSON.stringify(nextDeleted));
     try {
-      const saved: string[] = JSON.parse(localStorage.getItem("keypix-todos") || "[]");
-      localStorage.setItem("keypix-todos", JSON.stringify(saved.filter((item) => item !== name)));
-    } catch {}
+      await boardApi.deleteTodo(name);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Could not delete card");
+    }
   }
   function diamondRows(grid: string[][]) {
     const size = grid.length;
@@ -196,16 +175,26 @@ function Board() {
     if (!query) return [];
     return cells.filter((name) => name.toLowerCase().includes(query)).slice(0, 80);
   }, [cells, searchQuery]);
-  if (!board) return <section className="board-page"><p>{loading ? "Loading board..." : "Could not load the board."}</p></section>;
+  if (!board) return <section className="board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load the board."}</p></section>;
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
     {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((fullName, index) => <div className="selection-item" key={`${fullName}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected onOpen={() => setModalName(fullName)} /></div>)}</div></section>}
     <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} overrides={cardOverrides} onOpen={setModalName} />
-    <section className="todo-section"><div className="section-heading"><div><p className="eyebrow">YOUR TODO LIST</p><h2>Keep adding to the board.</h2></div><button onClick={() => setTodoSelected(choose(randomCount, todos.length))}>Roll todos ↗</button></div><form className="todo-form" onSubmit={addTodo}><input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="Add a new character, project, or idea..." /><button>Add todo</button></form><div className="todo-grid">{todos.map((fullName, index) => {
-      const name = cardLabel(fullName, cardOverrides);
-      return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={() => setModalName(fullName)} />;
-    })}</div></section>
+    <TodoSection
+      todos={todos}
+      images={images}
+      overrides={cardOverrides}
+      selected={todoSelected}
+      onOpen={(name) => setModalName(name)}
+      onAdd={async (name) => { await boardApi.addTodo(name); }}
+      onRoll={() => setTodoSelected(choose(randomCount, todos.length))}
+      variant="page"
+      renderCard={(fullName, index) => {
+        const name = cardLabel(fullName, cardOverrides);
+        return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={() => setModalName(fullName)} />;
+      }}
+    />
     <section className="name-search-section">
       <div className="section-heading"><div><p className="eyebrow">CARD SEARCH</p><h2>Find a name.</h2></div></div>
       <input
@@ -315,44 +304,33 @@ function BoardFullscreenModal({ rows, images, highlighted, overrides, onOpen, on
       <header className="board-fullscreen-header">
         <div><p className="eyebrow">FULL BOARD</p><h2>Diamond view</h2></div>
         <div className="board-zoom-controls">
-          <button type="button" onClick={() => setZoomLevel(zoomRef.current - .25)} aria-label="Zoom out">−</button>
-          <span>{Math.round(zoom * 100)}%</span>
-          <button type="button" onClick={() => setZoomLevel(zoomRef.current + .25)} aria-label="Zoom in">+</button>
-          <button type="button" onClick={() => { setZoom(1); if (viewportRef.current) { viewportRef.current.scrollLeft = 0; viewportRef.current.scrollTop = 0; } }}>Reset</button>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close fullscreen board">×</button>
         </div>
       </header>
-      <div
-        ref={viewportRef}
-        className={`board-fullscreen-viewport ${dragging ? "dragging" : ""}`}
-        onMouseDown={startBoardDrag}
-        onMouseMove={moveBoardDrag}
-        onMouseUp={stopBoardDrag}
-        onMouseLeave={stopBoardDrag}
-        onContextMenu={(event) => event.preventDefault()}
-      >
-        <div className="board-fullscreen-scale" style={{ width: 960 * zoom, height: 880 * zoom }}>
-          <div className="board-fullscreen-content" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>
-            <DiamondGrid rows={rows} images={images} highlighted={highlighted} overrides={overrides} onOpen={onOpen} />
-          </div>
-        </div>
-      </div>
+      <ZoomPanViewport minZoom={0.5} maxZoom={3} className="board-fullscreen-viewport">
+        <DiamondGrid rows={rows} images={images} highlighted={highlighted} overrides={overrides} onOpen={onOpen} />
+      </ZoomPanViewport>
     </section>
   </div>;
 }
 
-function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen }: { rows: string[][]; images: Record<string, ImageResult | null>; highlighted: string[]; overrides?: Record<string, CardOverride>; onOpen: (name: string) => void }) {
+function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen, renderCell }: { rows: Array<Array<string | { name: string; row: number; col: number }>>; images: Record<string, ImageResult | null>; highlighted: string[]; overrides?: Record<string, CardOverride>; onOpen: (name: string) => void; renderCell?: (name: string, row: number, col: number) => React.ReactNode }) {
   let cellIndex = 0;
   return <div className="diamond-stage"><div className="diamond-grid">{rows.map((row, rowIndex) => <div className="diamond-row" key={rowIndex}>{row.map((fullName) => {
+    const structured = typeof fullName === "object";
+    const nameValue = structured ? fullName.name : fullName;
+    const rowIndexValue = structured ? fullName.row : rowIndex;
+    const colIndexValue = structured ? fullName.col : cellIndex;
+    if (renderCell) return <Fragment key={`${nameValue}-${rowIndexValue}-${colIndexValue}`}>{renderCell(nameValue, rowIndexValue, colIndexValue)}</Fragment>;
     const index = cellIndex;
     cellIndex += 1;
-    const name = cardLabel(fullName, overrides);
-    const context = fullCardContext(fullName, overrides);
-    return <Cell key={`${fullName}-${index}`} name={name} image={images[context] || images[fullName] || images[name]} selected={Boolean(fullName) && highlighted.includes(fullName)} onOpen={() => onOpen(fullName)} />;
+    const name = cardLabel(nameValue, overrides);
+    const context = fullCardContext(nameValue, overrides);
+    return <Cell key={`${nameValue}-${index}`} name={name} image={images[context] || images[nameValue] || images[name]} selected={Boolean(nameValue) && highlighted.includes(nameValue)} onOpen={() => onOpen(nameValue)} />;
   })}</div>)}</div></div>;
 }
 
-function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
+const Cell = memo(function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
   const source = assetUrl(image?.thumbnail_url || image?.image_url);
   // A full-frame crop means "already cropped" and must not be zoomed again.
   const crop = image?.crop && (image.crop.width < 0.999 || image.crop.height < 0.999) ? image.crop : undefined;
@@ -362,7 +340,7 @@ function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageRe
     {source ? <RemoteImage source={source} alt="" className="cell-image" style={{ objectPosition: position, transform: `scale(${zoom})` }} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
     <span>{name}</span>{selected && <b>★</b>}
   </button>;
-}
+});
 
 function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensions }: { source: string; alt: string; className: string; style?: React.CSSProperties; onLoad?: (naturalWidth: number, naturalHeight: number) => void; onError?: () => void; onDimensions?: (naturalWidth: number, naturalHeight: number) => void }) {
   const [failed, setFailed] = useState(false);

@@ -18,6 +18,7 @@ export function EditBoardPage() {
   const [held, setHeld] = useState<Held | null>(null);
   const [dragging, setDragging] = useState<Held | null>(null);
   const [search, setSearch] = useState("");
+  const [todoSearch, setTodoSearch] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
   const [overrides, setOverrides] = useState<Record<string, CardOverride>>({});
   const [modalName, setModalName] = useState<string | null>(null);
@@ -230,12 +231,16 @@ export function EditBoardPage() {
     return result;
   }, [draft, searchQuery]);
 
+  const todoMatches = todoSearch.trim()
+    ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
+    : draft?.todos;
+
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
   const rows = diamondRows(draft.grid);
 
   function cardLabel(name: string) {
-    return overrides[name]?.name || name.match(/^(.+?)\s*\([^()]*\)\s*$/)?.[1]?.trim() || name;
+    return overrides[name]?.context || overrides[name]?.name || name;
   }
 
   function isDeleteAllowed(name: string) {
@@ -246,6 +251,7 @@ export function EditBoardPage() {
   return (
     <section className="edit-board-page">
       <header className="edit-toolbar">
+        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find on board…" aria-label="Find card on board" />
         <button type="button" onClick={undo} disabled={!undoStack.length}>Undo</button>
         <button type="button" onClick={redo} disabled={!redoStack.length}>Redo</button>
         <button type="button" className="save-button" onClick={save} disabled={!changes.length}>Save changes ({changes.length})</button>
@@ -257,7 +263,6 @@ export function EditBoardPage() {
         }}>Discard</button>
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find card…" aria-label="Find card" />
       </header>
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
@@ -302,8 +307,15 @@ export function EditBoardPage() {
         </div>
         <aside className="edit-todo-tray" data-drop="todo">
           {held && <div className="selection-bar"><strong>{held.name}</strong><button type="button" onClick={() => sendToTodo(held.from)}>Send to TODO</button><button type="button" onClick={() => setModalName(held.name)}>Image options…</button><button type="button" onClick={() => setHeld(null)}>Clear</button></div>}
+          <input
+            className="todo-tray-search"
+            value={todoSearch}
+            onChange={(event) => setTodoSearch(event.target.value)}
+            placeholder="Filter TODOs…"
+            aria-label="Filter TODO cards"
+          />
           <TodoSection
-            todos={draft.todos}
+            todos={todoMatches || []}
             selected={[]}
             onAdd={addCard}
             onRoll={() => undefined}

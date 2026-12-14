@@ -21,6 +21,7 @@ export function TodoSection({
   renderCard,
 }: TodoSectionProps) {
   const [newTodo, setNewTodo] = useState("");
+  const [todoQuery, setTodoQuery] = useState("");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -29,6 +30,10 @@ export function TodoSection({
     await onAdd(value);
     setNewTodo("");
   }
+
+  const visibleTodos = variant === "page" && todoQuery.trim()
+    ? todos.filter((name) => name.toLowerCase().includes(todoQuery.trim().toLowerCase()))
+    : todos;
 
   return (
     <section className={variant === "tray" ? "todo-section todo-tray" : "todo-section"}>
@@ -53,9 +58,22 @@ export function TodoSection({
           placeholder="Add a new character, project, or idea..."
         />
         <button>Add todo</button>
+        {variant === "page" && (
+          <input
+            className="todo-filter-input"
+            value={todoQuery}
+            onChange={(event) => setTodoQuery(event.target.value)}
+            placeholder="Filter TODOs..."
+            aria-label="Filter TODO cards"
+          />
+        )}
       </form>
       <div className={variant === "tray" ? "todo-tray-grid" : "todo-grid"}>
-        {todos.map((fullName, index) => <div key={`${fullName}-${index}`}>{renderCard(fullName, index)}</div>)}
+        {visibleTodos.map((fullName, index) =>
+          variant === "tray"
+            ? <div key={`${fullName}-${index}`}>{renderCard(fullName, index)}</div>
+            : renderCard(fullName, index)
+        )}
       </div>
     </section>
   );

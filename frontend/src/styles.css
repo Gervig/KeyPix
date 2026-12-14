@@ -50,7 +50,7 @@
 
 .edit-board-page{padding:28px 0 40px}
 .edit-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:12px;font:11px "DM Mono",monospace;color:#969d92}
-.edit-toolbar input{margin-left:auto;width:min(220px,30vw);background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:9px}
+.edit-toolbar input{margin-left:0;width:min(220px,30vw);background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:9px}
 .edit-toolbar button:disabled{opacity:.4;cursor:not-allowed}
 .edit-toolbar .save-button{background:#d6f25d;color:#111;border-color:#d6f25d}
 .edit-banner{display:flex;gap:8px;align-items:center;background:#3b2c20;border:1px solid #b9874d;color:#f2d2a7;padding:8px;margin-bottom:10px;border-radius:6px}
@@ -64,7 +64,7 @@
 .edit-slot.empty b{font:8px "DM Mono",monospace;opacity:.7}
 .edit-slot.empty em{position:absolute;inset:auto 2px 2px;font:7px "DM Mono",monospace;color:#d6f25d}
 .edit-slot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.72}
-.edit-slot>span:not(.edit-slot-placeholder){position:absolute;left:2px;right:2px;bottom:2px;background:#111b;text-shadow:0 1px 4px #000;font-size:8px;overflow:hidden}
+.edit-slot>span:not(.edit-slot-placeholder){position:absolute;left:2px;right:2px;bottom:2px;background:#111b;text-shadow:0 1px 4px #000;font-size:6px;line-height:1.05;overflow:hidden}
 .edit-slot.search-match{box-shadow:inset 0 0 0 3px #d6f25d,0 0 14px #d6f25d;animation:searchPulse 1s infinite}
 @keyframes searchPulse{50%{box-shadow:inset 0 0 0 5px #d6f25d,0 0 22px #d6f25d}}
 .destination-pulse{animation:destinationPulse .6s ease}
@@ -84,6 +84,9 @@
 .drag-label{position:fixed;z-index:2001;pointer-events:none;right:330px;bottom:12px;background:#252a24;border:1px solid #d6f25d;padding:8px;color:#d6f25d;font:10px "DM Mono",monospace}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:900px){.edit-board-layout{grid-template-columns:1fr;height:auto}.edit-diamond-area{height:70vh}.edit-todo-tray{height:240px}.edit-toolbar{flex-wrap:wrap}.edit-toolbar input{width:100%;margin-left:0}.zoom-pan-toolbar{display:none}}
+
+.todo-tray-search{width:100%;background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:9px;margin-bottom:8px}
+.todo-form .todo-filter-input{flex:0 1 220px}
 .board-label-actions{display:flex;align-items:center;gap:10px}
 .board-label-actions button,.board-zoom-controls button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:8px 10px;cursor:pointer;font:11px "DM Mono",monospace}
 .board-fullscreen-backdrop{position:fixed;inset:0;z-index:1100;background:#080908e8;padding:16px;display:grid;place-items:center}

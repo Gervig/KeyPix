@@ -20,9 +20,9 @@ export function EditBoardPage() {
   const [search, setSearch] = useState("");
   const [todoSearch, setTodoSearch] = useState("");
   const [contextFilter, setContextFilter] = useState("");
-  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-desc");
+  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-asc");
   const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
-  const [contextMinCards, setContextMinCards] = useState(1);
+  const [contextMinCards, setContextMinCards] = useState(0);
   const [contextMaxCards, setContextMaxCards] = useState(1);
   const [onlyContextsWithBoardCards, setOnlyContextsWithBoardCards] = useState(false);
   const contextRangeInitialized = useRef(false);
@@ -253,12 +253,13 @@ export function EditBoardPage() {
     ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
     : draft?.todos;
 
-  const contextCountLimit = useMemo(() => {
+  const contextBoardCountLimit = useMemo(() => {
     if (!draft) return 1;
+    const boardNames = new Set(draft.grid.flat().filter(Boolean));
     const counts = new Map<string, number>();
     [...draft.grid.flat(), ...draft.todos].filter(Boolean).forEach((name) => {
       const context = getCardContext(name) || "No context";
-      counts.set(context, (counts.get(context) || 0) + 1);
+      if (boardNames.has(name)) counts.set(context, (counts.get(context) || 0) + 1);
     });
     return Math.max(1, ...Array.from(counts.values()));
   }, [draft, overrides]);
@@ -266,13 +267,13 @@ export function EditBoardPage() {
   useEffect(() => {
     if (!draft) return;
     if (!contextRangeInitialized.current) {
-      setContextMaxCards(contextCountLimit);
+      setContextMaxCards(contextBoardCountLimit);
       contextRangeInitialized.current = true;
     } else {
-      setContextMaxCards((current) => Math.min(current, contextCountLimit));
-      setContextMinCards((current) => Math.min(current, contextCountLimit));
+      setContextMaxCards((current) => Math.min(current, contextBoardCountLimit));
+      setContextMinCards((current) => Math.min(current, contextBoardCountLimit));
     }
-  }, [draft, contextCountLimit]);
+  }, [draft, contextBoardCountLimit]);
 
   const contextGroups = useMemo(() => {
     if (!draft) return [];
@@ -287,7 +288,10 @@ export function EditBoardPage() {
     const boardNames = new Set(draft.grid.flat().filter(Boolean));
     return Array.from(groups.entries())
       .filter(([context]) => !query || context.toLowerCase().includes(query))
-      .filter(([, cards]) => cards.length >= contextMinCards && cards.length <= contextMaxCards)
+      .filter(([, cards]) => {
+        const onBoard = cards.filter((name) => boardNames.has(name)).length;
+        return onBoard >= contextMinCards && onBoard <= contextMaxCards;
+      })
       .filter(([, cards]) => !onlyContextsWithBoardCards || cards.some((name) => boardNames.has(name)))
       .sort(([contextA, cardsA], [contextB, cardsB]) => {
         if (contextSort === "name") return contextA.localeCompare(contextB);
@@ -467,29 +471,29 @@ export function EditBoardPage() {
           <div className="context-metrics-controls">
             <div className="context-card-range">
               <div className="context-card-range-label">
-                <span>Cards</span>
+                <span>Cards on board</span>
                 <strong>{contextMinCards}–{contextMaxCards}</strong>
               </div>
               <div className="context-range-track">
                 <div
                   className="context-range-fill"
                   style={{
-                    left: `${((contextMinCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
-                    right: `${100 - ((contextMaxCards - 1) / Math.max(1, contextCountLimit - 1)) * 100}%`,
+                    left: `${(contextMinCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
+                    right: `${100 - (contextMaxCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
                   }}
                 />
                 <input
                   type="range"
-                  min={1}
-                  max={contextCountLimit}
+                  min={0}
+                  max={contextBoardCountLimit}
                   value={contextMinCards}
                   aria-label="Minimum cards per context"
                   onChange={(event) => setContextMinCards(Math.min(Number(event.target.value), contextMaxCards))}
                 />
                 <input
                   type="range"
-                  min={1}
-                  max={contextCountLimit}
+                  min={0}
+                  max={contextBoardCountLimit}
                   value={contextMaxCards}
                   aria-label="Maximum cards per context"
                   onChange={(event) => setContextMaxCards(Math.max(Number(event.target.value), contextMinCards))}
@@ -504,6 +508,18 @@ export function EditBoardPage() {
               />
               <span>Has cards on board</span>
             </label>
+            <button
+                  type="button"
+                  className="context-expand-all"
+                  disabled={contextGroups.length === 0}
+                  onClick={() => setExpandedContexts(
+                    contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context))
+                      ? new Set()
+                      : new Set(contextGroups.map(([context]) => context)),
+                  )}
+                >
+                  {contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context)) ? "Collapse all" : "Expand all"}
+                </button>
             <label>
               Sort
               <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
@@ -512,12 +528,24 @@ export function EditBoardPage() {
                 <option value="name">Context name</option>
               </select>
             </label>
+            <div className="context-filter-field">
             <input
               value={contextFilter}
               onChange={(event) => setContextFilter(event.target.value)}
               placeholder="Filter contexts..."
               aria-label="Filter contexts"
             />
+            {contextFilter && (
+              <button
+                type="button"
+                className="context-filter-clear"
+                aria-label="Clear context filter"
+                onClick={() => setContextFilter("")}
+              >
+                ×
+              </button>
+            )}
+          </div>
           </div>
         </div>
         {contextGroups.length === 0 ? (
@@ -526,6 +554,9 @@ export function EditBoardPage() {
           <div className="context-groups">
             {contextGroups.map(([context, cards]) => {
               const expanded = expandedContexts.has(context);
+              const onBoardCount = cards.filter((name) => draft.grid.flat().includes(name)).length;
+              const todoCount = cards.length - onBoardCount;
+              const boardPercentage = cards.length ? Math.round((onBoardCount / cards.length) * 100) : 0;
               return (
                 <article className="context-group" key={context}>
                   <button
@@ -539,7 +570,15 @@ export function EditBoardPage() {
                       return next;
                     })}
                   >
-                    <span>{context} ({cards.length})</span>
+                    <span className="context-group-name">
+                      <strong>{context}</strong>
+                      <span className="context-group-metrics">
+                        <b className="context-total">{cards.length}</b>
+                        <b className="context-on-board">{onBoardCount}</b>
+                        <b className="context-in-todo">{todoCount}</b>
+                        <b className="context-percentage">{boardPercentage}%</b>
+                      </span>
+                    </span>
                     <b>{expanded ? "Collapse" : "Expand"}</b>
                   </button>
                   {expanded && (

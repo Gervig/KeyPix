@@ -55,6 +55,7 @@ function VersusFixModal({
   left,
   right,
   guess,
+  images,
   onClose,
   onSaved,
   saveLayout,
@@ -64,6 +65,7 @@ function VersusFixModal({
   left: string;
   right: string;
   guess: Guess;
+  images: Record<string, ImageResult | null>;
   onClose: () => void;
   onSaved: (draft: BoardState) => void;
   saveLayout: (grid: string[][], todos: string[], baseRevision: number) => Promise<BoardState>;
@@ -208,6 +210,12 @@ function VersusFixModal({
                       className={`versus-fix-card ${selected?.row === slot.rowIndex && selected?.col === slot.colIndex ? "selected" : ""} ${isLeft ? "left" : ""} ${isRight ? "right" : ""}`}
                     >
                       {isLeft && <b>L</b>}{isRight && <b>R</b>}
+                      {(() => {
+                        const source = assetUrl(images?.[draftName]?.thumbnail_url || images?.[draftName]?.image_url);
+                        return source
+                          ? <RemoteImage source={source} alt={draftName} className="versus-fix-card-image" />
+                          : <div className="versus-fix-card-image versus-fix-card-loading">Loading</div>;
+                      })()}
                       <span>{draftName}</span>
                     </button>;
                   }))}
@@ -677,6 +685,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       left={fixEntry.left}
       right={fixEntry.right}
       guess={fixEntry.guess}
+      images={images}
       onClose={() => setFixEntry(null)}
       onSaved={(draft) => reEvaluateAfterFix(fixEntry, draft)}
       saveLayout={boardApi.saveLayout}

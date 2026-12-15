@@ -369,6 +369,8 @@
 .versus-tier-cards{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}
 .versus-fix-card{position:relative;width:96px;height:96px;flex:none;border:1px solid #4a5145;border-radius:5px;background:#20251f;color:#e9e8e5;padding:0;overflow:hidden;cursor:pointer}
 .versus-fix-card span{position:absolute;left:3px;right:3px;bottom:3px;padding:3px;background:#111b;font-size:9px;line-height:1}
+.versus-fix-card-image{width:100%;height:100%;object-fit:cover}
+.versus-fix-card-loading{display:grid;place-items:center;color:#969d92;font-size:9px}
 .versus-fix-card.left,.versus-fix-card.right,.versus-fix-card.selected{border:3px solid #d6f25d}
 .versus-fix-card b{position:absolute;right:4px;top:4px;z-index:2;width:18px;height:18px;border-radius:50%;background:#d6f25d;color:#111;display:grid;place-items:center;font-size:10px}
 .versus-fix-card.empty{border:1px dashed #596148;background:#171917}

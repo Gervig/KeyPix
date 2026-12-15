@@ -9,11 +9,12 @@ import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
 import { seededRandom } from "./random";
 import { Market } from "./Market";
+import { Versus } from "./Versus";
 import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
 export const assetUrl = sharedAssetUrl;
-const RemoteImage = SharedRemoteImage;
+export const RemoteImage = SharedRemoteImage;
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type BoardData = { grid: string[][]; todos: string[]; revision: number };
@@ -975,7 +976,7 @@ type GameMode = "timed" | "turn";
 type ComboAttempt = { id: number; indexes: number[]; names: string[]; score: number };
 
 function Games() {
-  const [activeGame, setActiveGame] = useState<"combo" | "maze" | "market" | null>(null);
+  const [activeGame, setActiveGame] = useState<"combo" | "maze" | "market" | "versus" | null>(null);
   return <section className="games-page">
     {activeGame === "combo"
       ? <ComboPicker onBack={() => setActiveGame(null)} />
@@ -983,6 +984,8 @@ function Games() {
       ? <MazeRun onBack={() => setActiveGame(null)} />
       : activeGame === "market"
       ? <Market onBack={() => setActiveGame(null)} />
+      : activeGame === "versus"
+      ? <Versus onBack={() => setActiveGame(null)} />
       : <>
         <p className="eyebrow">KEYPIX ARCADE</p>
         <h1>Pick your <em>game.</em></h1>
@@ -990,6 +993,7 @@ function Games() {
           <button type="button" className="game-card" onClick={() => setActiveGame("combo")}><span className="game-card-number">01</span><h2>Combo picker</h2><p>Find context matches and build the highest score.</p><span className="game-card-action">Play combo picker ↗</span></button>
           <button type="button" className="game-card" onClick={() => setActiveGame("maze")}><span className="game-card-number">02</span><h2>Maze run</h2><p>Plan a 5-move path across the diamond tiers.</p><span className="game-card-action">Play maze run ↗</span></button>
           <button type="button" className="game-card" onClick={() => setActiveGame("market")}><span className="game-card-number">03</span><h2>Market</h2><p>Spend a wallet wisely across five tiers of cards.</p><span className="game-card-action">Play market ↗</span></button>
+          <button type="button" className="game-card" onClick={() => setActiveGame("versus")}><span className="game-card-number">04</span><h2>Versus</h2><p>Which card is higher? Equal? Don't lose your lives.</p><span className="game-card-action">Play versus ↗</span></button>
         </div>
       </>}
   </section>;

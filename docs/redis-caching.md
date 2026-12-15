@@ -91,8 +91,11 @@ The board uses `POST /api/v1/images` with up to 1,000 query strings. The
 endpoint:
 
 1. Drops blank queries.
-2. Applies `image_query`, which removes parenthetical workbook context such as
-   `(Dress-up Darling)`.
+2. Applies `search_term`, which collapses whitespace and keeps the parenthetical
+   workbook context such as `(Dress-up Darling)`. With
+   `IMAGE_SEARCH_INCLUDE_CONTEXT=false` it removes that context instead. The
+   image picker (`/api/v1/images/options`) uses the same term and writes what it
+   finds to the same cache entry.
 3. Deduplicates normalized search queries while retaining a map back to each
    original label.
 4. Performs cache lookup and provider work with a semaphore capped at eight

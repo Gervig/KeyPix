@@ -64,9 +64,9 @@ class FailingProvider:
         raise ProviderError
 
 
-def build_app():
+def build_app(settings=None):
     return create_app(
-        settings=Settings(use_manual_images=False),
+        settings=settings or Settings(use_manual_images=False),
         redis_client=FakeRedis(),
         provider=CountingProvider(),
     )
@@ -186,7 +186,7 @@ def test_batch_lookup_accepts_full_board_plus_todos():
 
 
 def test_batch_lookup_searches_without_parenthetical_suffix():
-    application = build_app()
+    application = build_app(Settings(use_manual_images=False, image_search_include_context=False))
     with TestClient(application) as client:
         response = client.post(
             "/api/v1/images",

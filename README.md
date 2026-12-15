@@ -26,8 +26,11 @@ appear in both the board page and edit page. Moving a card to TODO does not
 delete it; deletion is available only through the TODO card's image options.
 TODO random selection is independent from the main board.
 
-For board image searches, parenthetical workbook context is removed before
-the provider is called.
+Board images are searched for with the full label, including the parenthetical
+context (for example `Malenia (Elden Ring)`). The board, the single lookup and
+the image picker all use the same search term, so a card and its picker always
+show the same image. Set `IMAGE_SEARCH_INCLUDE_CONTEXT=false` to search for the
+bare name instead.
 
 Click a board image to open the image picker. It lists the available search
 results and lets you move through them, set the active result, enter a manual
@@ -181,6 +184,7 @@ The main settings are:
 | `ICRAWLER_DATA_DIR` | `data/comparison` | Local crawler output directory |
 | `PROVIDER_TIMEOUT_SECONDS` | `15` | DDGS timeout setting |
 | `ICRAWLER_TIMEOUT_SECONDS` | `60` | Maximum time per crawler |
+| `IMAGE_SEARCH_INCLUDE_CONTEXT` | `true` | Search with full labels including parenthetical context |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | Frontend API origin |
 
 ## Tests and builds

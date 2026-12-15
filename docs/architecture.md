@@ -94,7 +94,8 @@ The main API surfaces are:
 
 - [`backend/app/board.py`](../backend/app/board.py) reads the workbook.
 - [`backend/app/query.py`](../backend/app/query.py) normalizes cache queries
-  and removes parenthetical workbook context for board image searches.
+  and builds the one search term (`search_term`) shared by the board, the
+  single lookup and the image picker.
 - [`backend/app/providers/ddgs_provider.py`](../backend/app/providers/ddgs_provider.py)
   returns remote image and thumbnail URLs.
 - [`backend/app/providers/icrawler_provider.py`](../backend/app/providers/icrawler_provider.py)
@@ -110,8 +111,8 @@ The main API surfaces are:
 2. The backend seeds `board_state.json` from the workbook only if that file is missing.
 3. The browser receives the persisted grid, TODOs, and revision.
 4. The browser posts the labels to `/api/v1/images`.
-5. The backend removes empty queries and workbook parenthetical suffixes,
-   deduplicates the resulting search queries, and looks up each unique query.
+5. The backend removes empty queries, turns each label into its search term
+   (`search_term`), deduplicates the terms, and looks up each unique term.
 6. Each lookup checks Redis first. Only misses call the configured provider.
 7. Successful provider results are written to Redis and returned to the browser.
 8. The browser renders the thumbnail URL when available, otherwise the image
@@ -137,6 +138,7 @@ settings are:
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis connection |
 | `CACHE_TTL_SECONDS` | `604800` | Successful normal-result TTL |
 | `IMAGE_PROVIDER` | `ddgs` | Normal provider selection |
+| `IMAGE_SEARCH_INCLUDE_CONTEXT` | `true` | Search with full labels including parenthetical context |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | Frontend API origin |
 
 The repository's `.env.example` is the recommended starting point for local

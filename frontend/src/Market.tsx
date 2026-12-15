@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { API, fetchJson, getBoard, type BoardData } from "./boardApi";
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
@@ -186,7 +186,13 @@ export function Market({ onBack }: { onBack: () => void }) {
                 </div>}
 
                 <div className="market-scroll">
-                  <div className="market-board">
+                      <div
+                        className="market-board"
+                        style={{
+                          "--market-card-count": config.cardsPerRow,
+                          "--market-row-count": config.rows.length,
+                        } as CSSProperties}
+                      >
                     {market.rows.map((row, marketRow) => {
                       const rowConfig = config.rows[marketRow];
                       return <section className={`market-row market-row-${marketRow + 1}`} key={marketRow}>

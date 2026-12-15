@@ -106,6 +106,10 @@
 .context-metrics-controls .context-board-filter input{width:16px;height:16px;margin:0;padding:0;accent-color:#d6f25d}
 .context-metrics-controls .context-expand-all{height:36px;padding:0 12px;border:1px solid #4a5145;border-radius:5px;background:#20231f;color:#d6f25d;font:11px "DM Mono",monospace;cursor:pointer;white-space:nowrap}
 .context-metrics-controls .context-expand-all:disabled{opacity:.4;cursor:not-allowed}
+.context-filter-field{position:relative;display:flex;align-items:center}
+.context-metrics-controls .context-filter-field input{padding-right:30px}
+.context-filter-clear{position:absolute;right:7px;width:18px;height:18px;border:0;border-radius:50%;background:#4a5145;color:#e9e8e5;font-size:14px;line-height:1;display:grid;place-items:center;padding:0;cursor:pointer}
+.context-filter-clear:hover{background:#d6f25d;color:#111}
 .context-card-range{width:220px;display:grid;gap:5px}
 .context-card-range-label{display:flex;justify-content:space-between;color:#969d92;font:10px "DM Mono",monospace}
 .context-card-range-label strong{color:#d6f25d}

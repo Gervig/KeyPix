@@ -528,12 +528,24 @@ export function EditBoardPage() {
                 <option value="name">Context name</option>
               </select>
             </label>
+            <div className="context-filter-field">
             <input
               value={contextFilter}
               onChange={(event) => setContextFilter(event.target.value)}
               placeholder="Filter contexts..."
               aria-label="Filter contexts"
             />
+            {contextFilter && (
+              <button
+                type="button"
+                className="context-filter-clear"
+                aria-label="Clear context filter"
+                onClick={() => setContextFilter("")}
+              >
+                ×
+              </button>
+            )}
+          </div>
           </div>
         </div>
         {contextGroups.length === 0 ? (

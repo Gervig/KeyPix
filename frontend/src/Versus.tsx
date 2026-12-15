@@ -3,6 +3,7 @@ import { API, fetchJson, useBoard } from "./boardApi";
 import { applyMove, diffMoves, pointsOf, slotRef, tierOf, type BoardState } from "./boardLayout";
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
+import { ImageModal } from "./main";
 import {
   drawPair,
   type VersusMode,
@@ -12,6 +13,7 @@ import {
   scoreFor,
   snapshotCards,
   type Guess,
+  type Outcome,
   type VersusCard,
 } from "./versusLogic";
 
@@ -29,6 +31,7 @@ type HistoryEntry = {
   right: string;
   guess: Guess;
   correct: boolean;
+  actual: Outcome;
   edited?: boolean;
 };
 
@@ -86,6 +89,10 @@ function readHighscores(): Highscore[] {
   } catch {
     return [];
   }
+}
+
+function symbolOf(outcome: Guess | Outcome) {
+  return outcome === "left" ? ">" : outcome === "equal" ? "=" : "<";
 }
 
 function cardText(name: string) {
@@ -360,6 +367,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
   const [highscores, setHighscores] = useState<Highscore[]>(readHighscores);
   const [swapEntry, setSwapEntry] = useState<HistoryEntry | null>(null);
   const [fixEntry, setFixEntry] = useState<HistoryEntry | null>(null);
+  const [modalCard, setModalCard] = useState<string | null>(null);
   const [swapError, setSwapError] = useState("");
   const [swapSaving, setSwapSaving] = useState(false);
   const config = gameConfig.versus;
@@ -380,14 +388,18 @@ export function Versus({ onBack }: { onBack: () => void }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!started || ended || swapEntry || fixEntry) return;
-      if (event.key === "ArrowLeft") {
+      if (!started || ended || swapEntry || fixEntry || modalCard) return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.matches("input, textarea, select") || target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (key === "arrowleft" || key === "a") {
         event.preventDefault();
         submitGuess("left");
-      } else if (event.key === "ArrowDown" || event.key.toLowerCase() === "e") {
+      } else if (key === "arrowup" || key === "arrowdown" || key === "w" || key === "s") {
         event.preventDefault();
         submitGuess("equal");
-      } else if (event.key === "ArrowRight") {
+      } else if (key === "arrowright" || key === "d") {
         event.preventDefault();
         submitGuess("right");
       }
@@ -414,8 +426,10 @@ export function Versus({ onBack }: { onBack: () => void }) {
     );
   }
 
-  function startRun(seedOverride?: string) {
+  function startRun(seedOverride?: string, modeOverride?: VersusMode) {
     if (!board) return;
+    const runMode = modeOverride ?? mode;
+    setMode(runMode);
     const seed = config.showSeed
       ? ((seedOverride ?? seedField) || randomSeed())
       : randomSeed();
@@ -428,7 +442,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       0,
       runUsed,
       config.equalPairChance,
-      mode,
+      runMode,
     );
     setSeedField(seed);
     setActiveSeed(seed);
@@ -497,6 +511,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       right: right.name,
       guess,
       correct,
+      actual: outcome,
     };
 
     setLives(nextLives);
@@ -520,6 +535,13 @@ export function Versus({ onBack }: { onBack: () => void }) {
     setRound(nextRound);
     if (!pair) finishRun("cleared", nextScore);
     else setCurrent(pair);
+  }
+
+  function liveActual(entry: HistoryEntry): Outcome {
+    if (!board) return entry.actual;
+    const left = findCard(board.grid, entry.left);
+    const right = findCard(board.grid, entry.right);
+    return left && right ? outcomeOf(left, right, board.grid.length) : entry.actual;
   }
 
   function liveLocation(name: string) {
@@ -592,17 +614,6 @@ export function Versus({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <div className="versus-heading">
       <div><p className="eyebrow">VERSUS</p><h1>Which card ranks <em>higher?</em></h1></div>
-      <div className="versus-heading-controls">
-      <div className="versus-mode-toggle" role="group" aria-label="Game mode">
-        {(["balanced", "shuffle"] as const).map((option) => <button
-          type="button"
-          key={option}
-          className={mode === option ? "active" : ""}
-          aria-pressed={mode === option}
-          disabled={started && !ended}
-          onClick={() => setMode(option)}
-        >{option === "balanced" ? "Balanced" : "Shuffle"}</button>)}
-      </div>
       {config.showSeed && <div className="maze-seed-bar">
         <label>SEED
           <input
@@ -613,13 +624,20 @@ export function Versus({ onBack }: { onBack: () => void }) {
         </label>
         <button type="button" disabled={started && !ended} onClick={() => setSeedField(randomSeed())} aria-label="Generate new Versus seed">↻</button>
       </div>}
-      </div>
     </div>
 
-    {!started ? <section className="versus-start">
-      <p>Guess the board tier. Higher means fewer points away from the top corner.</p>
-      <p>{mode === "balanced" ? "Balanced: some rounds pair cards from the same tier, and no card repeats in a run." : "Shuffle: any two cards, completely random. Cards can come back, so you can play long enough to sort the board."}</p>
-      <button type="button" onClick={() => startRun()} disabled={!board}>Start run</button>
+    {!started ? <section className="versus-mode-select">
+      <p className="intro">Guess the board tier. Higher means fewer points away from the top corner.</p>
+      <div className="mode-grid">
+        <button type="button" className="mode-card" disabled={!board} onClick={() => startRun(undefined, "balanced")}>
+          <span>Balanced</span><h2>Mixed pairs</h2>
+          <p>Some rounds pair cards from the same tier, and no card repeats within a run.</p>
+        </button>
+        <button type="button" className="mode-card" disabled={!board} onClick={() => startRun(undefined, "shuffle")}>
+          <span>Shuffle</span><h2>Pure random</h2>
+          <p>Any two cards, completely random. Cards can come back, so you can keep playing to sort the board.</p>
+        </button>
+      </div>
     </section> : <>
       <div className="versus-status">
         <span className="versus-hearts" aria-label={`${lives} lives`}>{hearts}</span>
@@ -632,7 +650,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
         {flash && <div className={`versus-result-pop ${flash}`} role="status" aria-live="polite">
           {flash === "correct" ? "Correct" : "Wrong"}
         </div>}
-        <article className="versus-card">
+        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[0].name).name}`} onClick={() => setModalCard(current[0].name)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[0].name); } }}>
           {(() => {
             const text = cardText(current[0].name);
             const source = assetUrl(images[current[0].name]?.thumbnail_url || images[current[0].name]?.image_url);
@@ -643,11 +661,11 @@ export function Versus({ onBack }: { onBack: () => void }) {
           })()}
         </article>
         <div className={`versus-guess-buttons ${flash ? `flash-${flash}` : ""}`}>
-          <button type="button" aria-label="Left card is higher" onClick={() => submitGuess("left")}>&gt;</button>
-          <button type="button" aria-label="Same tier" onClick={() => submitGuess("equal")}>=</button>
-          <button type="button" aria-label="Right card is higher" onClick={() => submitGuess("right")}>&lt;</button>
+          <button type="button" aria-label="Left card is higher" title="← or A" onClick={() => submitGuess("left")}>&gt;</button>
+          <button type="button" aria-label="Same tier" title="↑ ↓ or W S" onClick={() => submitGuess("equal")}>=</button>
+          <button type="button" aria-label="Right card is higher" title="→ or D" onClick={() => submitGuess("right")}>&lt;</button>
         </div>
-        <article className="versus-card">
+        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[1].name).name}`} onClick={() => setModalCard(current[1].name)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[1].name); } }}>
           {(() => {
             const text = cardText(current[1].name);
             const source = assetUrl(images[current[1].name]?.thumbnail_url || images[current[1].name]?.image_url);
@@ -664,8 +682,9 @@ export function Versus({ onBack }: { onBack: () => void }) {
         <strong>{score}</strong><span>final score</span>
         {config.showSeed && <p>Seed {activeSeed}</p>}
         <div>
-          <button type="button" onClick={() => startRun(randomSeed())}>Play again with a new seed</button>
-          {config.showSeed && <button type="button" onClick={() => startRun(activeSeed)}>Replay this seed</button>}
+          <button type="button" onClick={() => startRun(randomSeed(), mode)}>Play again with a new seed</button>
+          {config.showSeed && <button type="button" onClick={() => startRun(activeSeed, mode)}>Replay this seed</button>}
+          <button type="button" onClick={() => { setStarted(false); setEnded(false); setCurrent(null); setHistory([]); }}>Change mode</button>
           <button type="button" onClick={onBack}>← All games</button>
         </div>
       </div>}
@@ -690,7 +709,11 @@ export function Versus({ onBack }: { onBack: () => void }) {
                   {leftSource ? <RemoteImage source={leftSource} alt={leftText.name} className="versus-history-image" /> : null}
                   <span>{leftText.name}</span>
                 </div>
-                <strong>{entry.guess === "left" ? ">" : entry.guess === "equal" ? "=" : "<"}</strong>
+                <strong className="versus-history-compare" title="guessed : actual">
+                  <b className={entry.correct ? "ok" : "bad"}>{symbolOf(entry.guess)}</b>
+                  <i>:</i>
+                  <b>{symbolOf(liveActual(entry))}</b>
+                </strong>
                 <div className="versus-history-card">
                   {rightSource ? <RemoteImage source={rightSource} alt={rightText.name} className="versus-history-image" /> : null}
                   <span>{rightText.name}</span>
@@ -720,6 +743,24 @@ export function Versus({ onBack }: { onBack: () => void }) {
         <small>Scores are comparable only while the board is unchanged.</small>
       </aside>
     </div>}
+
+    {modalCard && <ImageModal
+      name={cardText(modalCard).name}
+      context={cardText(modalCard).context}
+      isTodo={false}
+      onClose={() => setModalCard(null)}
+      onDeleted={() => undefined}
+      onChanged={(image) => setImages((current) => ({ ...current, [modalCard]: image }))}
+      onEdited={(name, context) => {
+        try {
+          const overrides = JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}");
+          localStorage.setItem("keypix-card-overrides", JSON.stringify({
+            ...overrides,
+            [modalCard]: { name: name.trim() || cardText(modalCard).name, context: context.trim() },
+          }));
+        } catch {}
+      }}
+    />}
 
     {swapEntry && board && (() => {
       const left = findCard(board.grid, swapEntry.left);

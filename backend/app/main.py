@@ -96,7 +96,7 @@ def create_app(
     )
 
     def term(query: str) -> str:
-        return search_term(query, settings.image_search_include_context)
+        return search_term(query, settings.image_search_include_context, settings.image_search_mode)
 
     def manual_key(query: str) -> str:
         return normalize_query(query)
@@ -148,7 +148,7 @@ def create_app(
         app.state.cache = ImageCache(
             client,
             settings.cache_ttl_seconds,
-            namespace=f"image:v2:{settings.image_provider.casefold()}",
+            namespace=f"image:v3:{settings.image_provider.casefold()}",
         )
         app.state.provider = provider or make_provider(settings)
         yield

@@ -5,6 +5,7 @@ import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
 import {
   drawPair,
+  type VersusMode,
   findCard,
   isCorrect,
   outcomeOf,
@@ -31,7 +32,7 @@ type HistoryEntry = {
   edited?: boolean;
 };
 
-type Highscore = { seed: string; score: number };
+type Highscore = { seed: string; score: number; mode: VersusMode };
 const HIGHSCORE_KEY = "keypix-versus-highscores";
 
 function randomSeed() {
@@ -78,7 +79,9 @@ function readHighscores(): Highscore[] {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(HIGHSCORE_KEY) || "[]");
     return Array.isArray(parsed)
-      ? parsed.filter((entry) => entry && typeof entry.seed === "string" && Number.isFinite(entry.score))
+      ? parsed
+        .filter((entry) => entry && typeof entry.seed === "string" && Number.isFinite(entry.score))
+        .map((entry) => ({ ...entry, mode: entry.mode === "shuffle" ? "shuffle" : "balanced" }))
       : [];
   } catch {
     return [];
@@ -340,6 +343,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
   const boardApi = useBoard();
   const board = boardApi.board;
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
+  const [mode, setMode] = useState<VersusMode>(gameConfig.versus.defaultMode);
   const [seedField, setSeedField] = useState(randomSeed);
   const [activeSeed, setActiveSeed] = useState(seedField);
   const [snapshot, setSnapshot] = useState<VersusCard[]>([]);
@@ -406,6 +410,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       nextRound,
       nextUsed,
       config.equalPairChance,
+      mode,
     );
   }
 
@@ -423,6 +428,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       0,
       runUsed,
       config.equalPairChance,
+      mode,
     );
     setSeedField(seed);
     setActiveSeed(seed);
@@ -451,10 +457,12 @@ export function Versus({ onBack }: { onBack: () => void }) {
       const entry = {
         seed: config.showSeed ? activeSeed : nextRunName,
         score: finalScore,
+        mode,
       };
-      const bySeed = new Map(current.map((item) => [item.seed, item]));
-      const previous = bySeed.get(entry.seed);
-      if (!previous || finalScore > previous.score) bySeed.set(entry.seed, entry);
+      const entryKey = (item: Highscore) => `${item.mode}:${item.seed}`;
+      const bySeed = new Map(current.map((item) => [entryKey(item), item]));
+      const previous = bySeed.get(entryKey(entry));
+      if (!previous || finalScore > previous.score) bySeed.set(entryKey(entry), entry);
       const next = [...bySeed.values()]
         .sort((left, right) => right.score - left.score)
         .slice(0, config.highscoresKept);
@@ -584,6 +592,17 @@ export function Versus({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <div className="versus-heading">
       <div><p className="eyebrow">VERSUS</p><h1>Which card ranks <em>higher?</em></h1></div>
+      <div className="versus-heading-controls">
+      <div className="versus-mode-toggle" role="group" aria-label="Game mode">
+        {(["balanced", "shuffle"] as const).map((option) => <button
+          type="button"
+          key={option}
+          className={mode === option ? "active" : ""}
+          aria-pressed={mode === option}
+          disabled={started && !ended}
+          onClick={() => setMode(option)}
+        >{option === "balanced" ? "Balanced" : "Shuffle"}</button>)}
+      </div>
       {config.showSeed && <div className="maze-seed-bar">
         <label>SEED
           <input
@@ -594,15 +613,18 @@ export function Versus({ onBack }: { onBack: () => void }) {
         </label>
         <button type="button" disabled={started && !ended} onClick={() => setSeedField(randomSeed())} aria-label="Generate new Versus seed">↻</button>
       </div>}
+      </div>
     </div>
 
     {!started ? <section className="versus-start">
       <p>Guess the board tier. Higher means fewer points away from the top corner.</p>
+      <p>{mode === "balanced" ? "Balanced: some rounds pair cards from the same tier, and no card repeats in a run." : "Shuffle: any two cards, completely random. Cards can come back, so you can play long enough to sort the board."}</p>
       <button type="button" onClick={() => startRun()} disabled={!board}>Start run</button>
     </section> : <>
       <div className="versus-status">
         <span className="versus-hearts" aria-label={`${lives} lives`}>{hearts}</span>
         <strong>Score {score}</strong>
+        <span>{mode === "shuffle" ? "Shuffle" : "Balanced"}</span>
         {config.showSeed && <span>Seed {activeSeed}</span>}
       </div>
 
@@ -690,9 +712,9 @@ export function Versus({ onBack }: { onBack: () => void }) {
         <p className="eyebrow">SESSION HIGHSCORES</p>
         {highscores.length === 0
           ? <p className="empty-result">No scores yet.</p>
-          : highscores.map((highscore, index) => <div className="maze-highscore-row" key={highscore.seed}>
+          : highscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.mode}:${highscore.seed}`}>
               <span>#{index + 1}</span>
-              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`}</strong>
+              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`} <small className="versus-score-mode">{highscore.mode === "shuffle" ? "Shuffle" : "Balanced"}</small></strong>
               <b>{highscore.score}</b>
             </div>)}
         <small>Scores are comparable only while the board is unchanged.</small>

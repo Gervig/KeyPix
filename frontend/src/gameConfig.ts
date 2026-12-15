@@ -33,5 +33,6 @@ export const gameConfig = {
     scoreMode: "roundsSurvived", // "roundsSurvived" or "correctGuesses".
     highscoresKept: 5, // Maximum number of session high-score entries.
     showSeed: true, // Hide seed UI and seedless high scores when false.
+    defaultMode: "balanced", // "balanced" (some equal-tier pairs, no repeats) or "shuffle" (pure random, cards can repeat).
   },
 } as const;

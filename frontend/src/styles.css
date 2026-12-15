@@ -426,3 +426,10 @@
 .image-option-image{width:100%;height:100%;object-fit:cover}
 .image-option-ready{position:absolute;right:5px;bottom:5px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:#d6f25d;color:#111;font-size:11px;font-weight:700}
 @media(max-width:760px){.image-modal-backdrop{padding:8px}.image-modal{width:calc(100vw - 16px);max-height:calc(100vh - 16px)}.image-modal-body{grid-template-columns:1fr}.crop-workspace,.modal-empty,.image-options-grid{height:55vh}.image-options-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.image-modal-header h2{font-size:18px}}
+.versus-mode-toggle{display:flex;gap:0;border:1px solid #4a5145;border-radius:5px;overflow:hidden;align-self:end}
+.versus-mode-toggle button{border:0;background:#20231f;color:#d6f25d;padding:9px 14px;font:11px "DM Mono",monospace;cursor:pointer}
+.versus-mode-toggle button.active{background:#d6f25d;color:#111}
+.versus-mode-toggle button:disabled:not(.active){opacity:.4;cursor:not-allowed}
+.versus-heading-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+@media(max-width:760px){.versus-heading-controls{margin-top:14px}.versus-heading-controls .maze-seed-bar{margin-top:0!important}}
+.versus-highscores .versus-score-mode{display:inline;margin:0 0 0 6px;color:#777e73;font:9px "DM Mono",monospace}

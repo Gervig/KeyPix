@@ -136,3 +136,54 @@ describe("Versus logic", () => {
     expect(pointsOf(19, 19, 20)).toBe(39);
   });
 });
+
+describe("Versus shuffle mode", () => {
+  const cards = snapshotCards(gridWithNames());
+
+  it("is deterministic per seed and round, and never pairs a card with itself", () => {
+    expect(drawPair(cards, 20, "42", 3, new Set(), 0.15, "shuffle"))
+      .toEqual(drawPair(cards, 20, "42", 3, new Set(), 0.15, "shuffle"));
+    for (let round = 0; round < 3000; round += 1) {
+      const pair = drawPair(cards, 20, "7", round, new Set(), 0.15, "shuffle")!;
+      expect(cardKey(pair[0])).not.toBe(cardKey(pair[1]));
+    }
+  });
+
+  it("ignores equalPairChance (no bias towards equal tiers)", () => {
+    let equal = 0;
+    const rounds = 6000;
+    for (let round = 0; round < rounds; round += 1) {
+      const [a, b] = drawPair(cards, 20, "9", round, new Set(), 1, "shuffle")!;
+      if (tierOf(a.row, a.col, 20) === tierOf(b.row, b.col, 20)) equal += 1;
+    }
+    expect(equal / rounds).toBeGreaterThan(0.01);
+    expect(equal / rounds).toBeLessThan(0.06); // ~3.1% expected for a uniform pair on a full board
+  });
+
+  it("is uniform: every card is drawn about equally often", () => {
+    const counts = new Map<string, number>();
+    const rounds = 20000;
+    for (let round = 0; round < rounds; round += 1) {
+      drawPair(cards, 20, "5", round, new Set(), 0, "shuffle")!.forEach((card) => {
+        counts.set(cardKey(card), (counts.get(cardKey(card)) || 0) + 1);
+      });
+    }
+    const expected = (rounds * 2) / cards.length; // 100
+    expect(counts.size).toBe(cards.length);
+    counts.forEach((count) => {
+      expect(count).toBeGreaterThan(expected * 0.5);
+      expect(count).toBeLessThan(expected * 1.6);
+    });
+  });
+
+  it("allows cards to repeat because used cards are not excluded", () => {
+    const used = new Set(cards.slice(2).map(cardKey));
+    expect(drawPair(cards, 20, "1", 0, used, 0, "shuffle")).not.toBeNull();
+    expect(drawPair(cards.slice(0, 1), 20, "1", 0, new Set(), 0, "shuffle")).toBeNull();
+  });
+
+  it("keeps balanced mode unchanged by default", () => {
+    expect(drawPair(cards, 20, "123456", 0, new Set(), 0.15))
+      .toEqual(drawPair(cards, 20, "123456", 0, new Set(), 0.15, "balanced"));
+  });
+});

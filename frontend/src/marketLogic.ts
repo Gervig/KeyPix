@@ -1,3 +1,6 @@
+import { pointsOf, tierOf } from "./boardLayout";
+import { seededRandom } from "./random";
+
 export type MarketConfig = {
   startingCurrency: number;
   currencyName: string;
@@ -7,6 +10,170 @@ export type MarketConfig = {
   revealPointsBeforePurchase: boolean;
   highscoresKept: number;
 };
+
+export type MarketCard = {
+  name: string;
+  row: number;
+  col: number;
+  tier: number;
+  points: number;
+  price: number;
+  marketRow: number;
+  slot: number;
+};
+
+export type Market = { rows: MarketCard[][] };
+
+export function marketCardKey(card: MarketCard): string {
+  return `${card.row}:${card.col}`;
+}
+
+export function rowPrice(config: MarketConfig, marketRow: number): number {
+  const row = config.rows[marketRow];
+  return row ? Math.round(config.startingCurrency * row.priceShare) : 0;
+}
+
+function shuffle<T>(values: T[], random: () => number): T[] {
+  const shuffled = values.slice();
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
+  }
+  return shuffled;
+}
+
+export function buildMarket(
+  grid: string[][],
+  seed: string,
+  config: MarketConfig,
+): Market {
+  const size = grid.length;
+  const validTierMax = 2 * (size - 1) + 1;
+  const requiredCards = config.cardsPerRow * config.rows.length;
+  const candidates: Array<{ name: string; row: number; col: number; tier: number; points: number }> = [];
+
+  for (let row = 0; row < size; row += 1) {
+    for (let col = 0; col < grid[row].length; col += 1) {
+      const name = grid[row][col];
+      if (!name) continue;
+      candidates.push({
+        name,
+        row,
+        col,
+        tier: tierOf(row, col, size),
+        points: pointsOf(row, col, size),
+      });
+    }
+  }
+
+  if (candidates.length < requiredCards) {
+    throw new Error(`The board needs at least ${requiredCards} cards.`);
+  }
+
+  const rng = seededRandom(seed || "0");
+  const used = new Set<string>();
+  const rows: MarketCard[][] = [];
+
+  for (let marketRow = 0; marketRow < config.rows.length; marketRow += 1) {
+    const rowConfig = config.rows[marketRow];
+    let tierMin = rowConfig.tierMin;
+    let tierMax = rowConfig.tierMax;
+    const targetPoolSize = Math.max(config.cardsPerRow, config.minPoolSize);
+    let pool = candidates.filter((candidate) =>
+      !used.has(`${candidate.row}:${candidate.col}`)
+      && candidate.tier >= tierMin
+      && candidate.tier <= tierMax,
+    );
+
+    while (pool.length < targetPoolSize && (tierMin > 1 || tierMax < validTierMax)) {
+      tierMin = Math.max(1, tierMin - 1);
+      tierMax = Math.min(validTierMax, tierMax + 1);
+      pool = candidates.filter((candidate) =>
+        !used.has(`${candidate.row}:${candidate.col}`)
+        && candidate.tier >= tierMin
+        && candidate.tier <= tierMax,
+      );
+    }
+
+    if (pool.length < config.cardsPerRow) {
+      const middle = (rowConfig.tierMin + rowConfig.tierMax) / 2;
+      const extras = candidates
+        .filter((candidate) => !used.has(`${candidate.row}:${candidate.col}`))
+        .filter((candidate) => !pool.some((item) => item.row === candidate.row && item.col === candidate.col))
+        .sort((a, b) => {
+          const aDistance = a.tier < rowConfig.tierMin
+            ? rowConfig.tierMin - a.tier
+            : a.tier > rowConfig.tierMax
+              ? a.tier - rowConfig.tierMax
+              : Math.abs(a.tier - middle);
+          const bDistance = b.tier < rowConfig.tierMin
+            ? rowConfig.tierMin - b.tier
+            : b.tier > rowConfig.tierMax
+              ? b.tier - rowConfig.tierMax
+              : Math.abs(b.tier - middle);
+          return aDistance - bDistance || a.row - b.row || a.col - b.col;
+        });
+      pool.push(...extras.slice(0, config.cardsPerRow - pool.length));
+    }
+
+    const picked = shuffle(pool, rng).slice(0, config.cardsPerRow);
+    const marketCards = picked.map((candidate) => {
+      used.add(`${candidate.row}:${candidate.col}`);
+      return {
+        name: candidate.name,
+        row: candidate.row,
+        col: candidate.col,
+        tier: candidate.tier,
+        points: candidate.points,
+        price: rowPrice(config, marketRow),
+        marketRow,
+        slot: candidate.row * size + candidate.col,
+      };
+    });
+
+    rows.push(shuffle(marketCards, rng));
+  }
+
+  return { rows };
+}
+
+export function remainingBudget(
+  market: Market,
+  selectedKeys: ReadonlySet<string>,
+  config: MarketConfig,
+): number {
+  let spent = 0;
+  for (const row of market.rows) {
+    for (const card of row) {
+      if (selectedKeys.has(marketCardKey(card))) spent += card.price;
+    }
+  }
+  return config.startingCurrency - spent;
+}
+
+export function totalPoints(
+  market: Market,
+  selectedKeys: ReadonlySet<string>,
+): number {
+  let total = 0;
+  for (const row of market.rows) {
+    for (const card of row) {
+      if (selectedKeys.has(marketCardKey(card))) total += card.points;
+    }
+  }
+  return total;
+}
+
+export function bestAffordableScore(market: Market, budget: number): number {
+  const cards = market.rows.flat();
+  const dp = Array.from({ length: Math.floor(budget) + 1 }, () => 0);
+  for (const card of cards) {
+    for (let remaining = dp.length - 1; remaining >= card.price; remaining -= 1) {
+      dp[remaining] = Math.max(dp[remaining], dp[remaining - card.price] + card.points);
+    }
+  }
+  return dp.reduce((best, points) => Math.max(best, points), 0);
+}
 
 export function validateMarketConfig(config: MarketConfig, boardSize: number): string[] {
   const problems: string[] = [];

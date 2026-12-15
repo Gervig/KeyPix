@@ -194,7 +194,10 @@ export function Market({ onBack }: { onBack: () => void }) {
                           <span>{rowPrice(config, marketRow)} {config.currencyName} · {Math.round(rowConfig.priceShare * 100)}%</span>
                           <b>Row {marketRow + 1}</b>
                         </div>
-                        <div className="market-card-grid">
+                        <div
+                          className="market-card-grid"
+                          style={{ gridTemplateColumns: `repeat(${config.cardsPerRow}, minmax(0, 1fr))` }}
+                        >
                           {row.map((card) => {
                             const key = marketCardKey(card);
                             const isSelected = selected.has(key);

@@ -268,21 +268,21 @@
 .market-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:10px}
 .market-heading h1{font-size:36px}
 .market-heading .eyebrow{margin-bottom:6px}
-.market-wallet{position:sticky;top:10px;z-index:20;display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;border:1px solid #30352e;border-radius:8px;background:#171917ee;padding:8px 12px;margin-bottom:6px;backdrop-filter:blur(8px)}
+.market-wallet{position:static;z-index:auto;display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:8px;border:1px solid #30352e;border-radius:8px;background:#171917ee;padding:8px 12px;margin-bottom:6px;backdrop-filter:blur(8px)}
 .market-wallet>div:not(.market-wallet-bar){display:flex;flex-direction:column;gap:3px;font:11px "DM Mono",monospace;color:#969d92}
 .market-wallet strong{font-size:18px;color:#d6f25d}
 .market-wallet b{color:#fff}
 .market-wallet-bar{grid-column:1/-1;height:5px;border-radius:99px;background:#30352e;overflow:hidden}
 .market-wallet-bar span{display:block;height:100%;background:#d6f25d;transition:width .18s ease}
-.market-scroll{overflow-x:auto;padding-bottom:8px}
-.market-board{width:min(300px,calc(100vh - 420px),100%);min-width:270px;margin:0 auto}
-.market-row{border-top:1px solid #30352e;padding:2px 0 3px}
-.market-row-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;font:9px "DM Mono",monospace;color:#969d92}
+.market-scroll{overflow:hidden;padding-bottom:4px}
+.market-board{width:100%;height:calc(100vh - 300px);min-height:360px;display:flex;flex-direction:column;gap:3px;margin:0 auto}
+.market-row{border-top:1px solid #30352e;padding:3px 0 4px;flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.market-row-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;height:16px;flex:none;font:10px "DM Mono",monospace;color:#969d92}
 .market-row-header span{color:#d6f25d}
 .market-row-header b{font-weight:500}
-.market-card-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
-.market-card{border-color:#30352e}
-.market-card span{font-size:8px;line-height:.95;padding:2px}
+.market-card-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;flex:1 1 0;min-height:0}
+.market-card{border-color:#30352e;aspect-ratio:auto!important;height:100%;min-height:0}
+.market-card span{font-size:11px;line-height:1;padding:3px}
 .market-row-1{border-top-color:#596148}.market-row-2{border-top-color:#6f7d4f}.market-row-3{border-top-color:#8ba055}.market-row-4{border-top-color:#adc55f}.market-row-5{border-top-color:#d6f25d}
 .market-row-1 .market-row-header span{color:#aeb89b}.market-row-2 .market-row-header span{color:#b9c59f}.market-row-3 .market-row-header span{color:#c4d080}.market-row-4 .market-row-header span{color:#cfe15e}.market-row-5 .market-row-header span{color:#d6f25d}
 .market-card:not(.selected):disabled{filter:saturate(.4);opacity:.28}
@@ -307,7 +307,7 @@
 .market-error{border:1px solid #67433d;border-radius:8px;background:#241817;padding:18px;color:#d9aaa1}
 .market-error p{margin:6px 0}
 @media(max-width:760px){.game-card-grid,.mode-grid{grid-template-columns:1fr}.combo-heading{display:block}.combo-controls{margin-top:16px;justify-content:space-between}.combo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.combo-results{grid-template-columns:1fr}}
-@media(max-width:760px){.market-heading{display:block}.market-heading .maze-seed-bar{margin-top:18px}.market-heading h1{font-size:38px}.market-wallet{grid-template-columns:1.4fr 1fr 1fr}.market-board{width:100%;min-width:300px}.market-card-grid{grid-template-columns:repeat(5,minmax(56px,1fr));gap:4px}.market-card span{font-size:8px}.market-price-badge{font-size:8px;min-width:28px;padding:3px 5px}.market-tier-badge{bottom:28px;font-size:8px}.market-end-summary{grid-template-columns:1fr}.market-end-actions{flex-wrap:wrap}}
+@media(max-width:760px){.market-heading{display:block}.market-heading .maze-seed-bar{margin-top:18px}.market-heading h1{font-size:38px}.market-wallet{grid-template-columns:1.4fr 1fr 1fr}.market-board{width:100%;height:calc(100vh - 330px);min-height:300px}.market-card-grid{gap:4px}.market-card span{font-size:8px}.market-price-badge{font-size:8px;min-width:28px;padding:3px 5px}.market-tier-badge{bottom:28px;font-size:8px}.market-end-summary{grid-template-columns:1fr}.market-end-actions{flex-wrap:wrap}}
 .see-all-images{width:100%;margin-top:auto}
 .card-details-fields{display:flex;flex-direction:column;gap:8px;padding-bottom:10px;border-bottom:1px solid #30352e}
 .card-details-fields label{display:grid;gap:6px;color:#999d95;font:11px "DM Mono",monospace}

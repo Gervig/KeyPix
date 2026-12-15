@@ -148,7 +148,7 @@ def create_app(
         app.state.cache = ImageCache(
             client,
             settings.cache_ttl_seconds,
-            namespace=f"image:v3:{settings.image_provider.casefold()}",
+            namespace=f"image:v4:{settings.image_provider.casefold()}",
         )
         app.state.provider = provider or make_provider(settings)
         yield

@@ -30,6 +30,42 @@ function randomSeed() {
   return String(Math.floor(100000 + Math.random() * 900000));
 }
 
+function playGuessSound(correct: boolean) {
+  try {
+    const AudioContextClass = window.AudioContext
+      || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) return;
+    const context = new AudioContextClass();
+    const volume = context.createGain();
+    volume.gain.setValueAtTime(correct ? 0.055 : 0.035, context.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.001, context.currentTime + (correct ? 0.22 : 0.18));
+    volume.connect(context.destination);
+
+    if (correct) {
+      const notes = [660, 880];
+      notes.forEach((frequency, index) => {
+        const oscillator = context.createOscillator();
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(frequency, context.currentTime + index * 0.07);
+        oscillator.connect(volume);
+        oscillator.start(context.currentTime + index * 0.07);
+        oscillator.stop(context.currentTime + index * 0.07 + 0.12);
+      });
+    } else {
+      const oscillator = context.createOscillator();
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(150, context.currentTime);
+      oscillator.frequency.exponentialRampToValueAtTime(110, context.currentTime + 0.16);
+      oscillator.connect(volume);
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.16);
+    }
+    window.setTimeout(() => void context.close(), 300);
+  } catch {
+    // Audio is optional; the visual result remains available.
+  }
+}
+
 function readHighscores(): Highscore[] {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(HIGHSCORE_KEY) || "[]");
@@ -451,7 +487,8 @@ export function Versus({ onBack }: { onBack: () => void }) {
     setScore(nextScore);
     setHistory((entries) => [nextHistory, ...entries]);
     setFlash(correct ? "correct" : "wrong");
-    window.setTimeout(() => setFlash(null), 500);
+    playGuessSound(correct);
+    window.setTimeout(() => setFlash(null), 650);
 
     if (nextLives === 0) {
       finishRun("lives", nextScore);
@@ -562,6 +599,9 @@ export function Versus({ onBack }: { onBack: () => void }) {
       </div>
 
       {!ended && current && <div className="versus-play-area">
+        {flash && <div className={`versus-result-pop ${flash}`} role="status" aria-live="polite">
+          {flash === "correct" ? "Correct" : "Wrong"}
+        </div>}
         <article className="versus-card">
           {(() => {
             const text = cardText(current[0].name);

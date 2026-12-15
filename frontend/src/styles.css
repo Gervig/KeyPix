@@ -342,6 +342,10 @@
 .versus-guess-buttons button{width:44px;height:44px;border:1px solid #4a5145;border-radius:50%;background:#20231f;color:#d6f25d;font-size:20px;cursor:pointer}
 .versus-guess-buttons.flash-correct button{border-color:#d6f25d;background:#d6f25d22}
 .versus-guess-buttons.flash-wrong button{border-color:#e36c64;background:#e36c6422}
+.versus-play-area{position:relative}
+.versus-result-pop{position:absolute;left:50%;top:50%;z-index:20;transform:translate(-50%,-50%) scale(.85);border:2px solid currentColor;border-radius:999px;padding:10px 22px;font-size:24px;font-weight:800;box-shadow:0 8px 28px #000a;pointer-events:none;animation:versus-result-pop 650ms ease-out both}
+.versus-result-pop.correct{background:#d6f25d;color:#1a2408}.versus-result-pop.wrong{background:#e36c64;color:#fff}
+@keyframes versus-result-pop{0%{opacity:0;transform:translate(-50%,-50%) scale(.65)}18%{opacity:1;transform:translate(-50%,-50%) scale(1.08)}72%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(-50%,-65%) scale(.95)}}
 .versus-end-panel>strong{display:block;font-size:44px;color:#d6f25d}.versus-end-panel>span{color:#969d92}
 .versus-end-panel>div{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .versus-results-layout{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:16px;margin-top:24px}

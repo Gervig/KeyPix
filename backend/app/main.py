@@ -150,6 +150,7 @@ def create_app(
             settings.cache_ttl_seconds,
             namespace=f"image:v5:{settings.image_provider.casefold()}",
         )
+        await app.state.cache.purge_provider_entries()
         app.state.provider = provider or make_provider(settings)
         yield
         if redis_client is None:

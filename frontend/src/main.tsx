@@ -7,14 +7,19 @@ import { diamondRows as buildDiamondRows } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
+import { seededRandom } from "./random";
+import { Market } from "./Market";
+import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, type ImageResult } from "./imageShared";
+
+export type { ImageResult } from "./imageShared";
+export const assetUrl = sharedAssetUrl;
+const RemoteImage = SharedRemoteImage;
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
-type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
 type BoardData = { grid: string[][]; todos: string[]; revision: number };
 type Result = { provider: string; title?: string; image_url?: string; thumbnail_url?: string; source_url?: string; local_path?: string };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 // The API returns saved files as relative "/uploads/..." paths; the browser must load them from the API origin.
-export const assetUrl = (url?: string | null) => (url && url.startsWith("/") ? `${API}${url}` : url || undefined);
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
 export type CardOverride = { name: string; context: string };
@@ -356,26 +361,6 @@ const Cell = memo(function Cell({ name, image, selected, onOpen }: { name: strin
     <span>{name}</span>{selected && <b>★</b>}
   </button>;
 });
-
-function RemoteImage({ source, alt, className, style, onLoad, onError, onDimensions }: { source: string; alt: string; className: string; style?: React.CSSProperties; onLoad?: (naturalWidth: number, naturalHeight: number) => void; onError?: () => void; onDimensions?: (naturalWidth: number, naturalHeight: number) => void }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [source]);
-  if (failed) return <div className={`${className} image-fallback`} role="img" aria-label="Image unavailable">Image unavailable</div>;
-  return <img
-    className={className}
-    src={source}
-    alt={alt}
-    draggable={false}
-    loading="lazy"
-    onLoad={(event) => {
-      const image = event.currentTarget;
-      onLoad?.(image.naturalWidth, image.naturalHeight);
-      onDimensions?.(image.naturalWidth, image.naturalHeight);
-    }}
-    onError={() => { setFailed(true); onError?.(); }}
-    style={style}
-  />;
-}
 
 export function ImageModal({ name, context, isTodo, locationLabel, availableBoardSlots, onClose, onChanged, onEdited, onDeleted, onSendToTodo, onSendToBoard }: {
   name: string;
@@ -941,19 +926,21 @@ type GameMode = "timed" | "turn";
 type ComboAttempt = { id: number; indexes: number[]; names: string[]; score: number };
 
 function Games() {
-  const [activeGame, setActiveGame] = useState<"combo" | "maze" | null>(null);
+  const [activeGame, setActiveGame] = useState<"combo" | "maze" | "market" | null>(null);
   return <section className="games-page">
     {activeGame === "combo"
       ? <ComboPicker onBack={() => setActiveGame(null)} />
       : activeGame === "maze"
       ? <MazeRun onBack={() => setActiveGame(null)} />
+      : activeGame === "market"
+      ? <Market onBack={() => setActiveGame(null)} />
       : <>
         <p className="eyebrow">KEYPIX ARCADE</p>
         <h1>Pick your <em>game.</em></h1>
         <div className="game-card-grid">
           <button type="button" className="game-card" onClick={() => setActiveGame("combo")}><span className="game-card-number">01</span><h2>Combo picker</h2><p>Find context matches and build the highest score.</p><span className="game-card-action">Play combo picker ↗</span></button>
           <button type="button" className="game-card" onClick={() => setActiveGame("maze")}><span className="game-card-number">02</span><h2>Maze run</h2><p>Plan a 5-move path across the diamond tiers.</p><span className="game-card-action">Play maze run ↗</span></button>
-          <article className="game-card game-card-placeholder"><span className="game-card-number">03</span><h2>Market</h2><p>Coming soon.</p><span className="game-card-action">Placeholder</span></article>
+          <button type="button" className="game-card" onClick={() => setActiveGame("market")}><span className="game-card-number">03</span><h2>Market</h2><p>Spend a wallet wisely across five tiers of cards.</p><span className="game-card-action">Play market ↗</span></button>
         </div>
       </>}
   </section>;
@@ -1073,21 +1060,6 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) },
     ).then((response) => setImages(response.results || {})).catch(() => undefined);
   }, [board]);
-
-  function seededRandom(input: string) {
-    let hash = 2166136261;
-    for (let index = 0; index < input.length; index += 1) {
-      hash ^= input.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return () => {
-      hash += 0x6D2B79F5;
-      let value = hash;
-      value = Math.imul(value ^ (value >>> 15), value | 1);
-      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-    };
-  }
 
   function mazeCardScore(position: number) {
     if (!board) return 1;

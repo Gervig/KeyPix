@@ -10,4 +10,21 @@ export const gameConfig = {
     movesPerAttempt: 5,
     attemptsPerSeed: 4,
   },
+  market: {
+    startingCurrency: 1000, // Starting fake-currency wallet.
+    currencyName: "coins", // Shown next to amounts.
+    cardsPerRow: 5, // Cards displayed in each market row.
+    rows: [
+      // Rows run from cheapest at the top to most expensive at the bottom.
+      // priceShare sets the row price; tier ranges prefer board tiers.
+      { priceShare: 0.10, tierMin: 33, tierMax: 39 },
+      { priceShare: 0.20, tierMin: 26, tierMax: 33 },
+      { priceShare: 0.30, tierMin: 19, tierMax: 26 },
+      { priceShare: 0.40, tierMin: 12, tierMax: 19 },
+      { priceShare: 0.50, tierMin: 1, tierMax: 12 },
+    ],
+    minPoolSize: 10, // Widen a row's tier range until at least this many unused cards qualify.
+    revealPointsBeforePurchase: false, // Reveal tier and points while the round is in progress.
+    highscoresKept: 5, // Maximum number of session high-score entries.
+  },
 } as const;

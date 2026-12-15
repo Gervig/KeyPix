@@ -94,6 +94,7 @@ function Board() {
   const [boardFullscreen, setBoardFullscreen] = useState(false);
   const [newTodo, setNewTodo] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [missingManualFilter, setMissingManualFilter] = useState<"all" | "board" | "todo">("all");
   const imageRequest = useRef(0);
   const todos = board?.todos || [];
   useEffect(() => {
@@ -195,6 +196,28 @@ function Board() {
     if (!query) return [];
     return cells.filter((name) => name.toLowerCase().includes(query)).slice(0, 80);
   }, [cells, searchQuery]);
+  const missingManualCards = useMemo(() => {
+    const boardNames = new Set(board?.grid.flat().filter(Boolean) || []);
+    const todoNames = new Set(todos.filter(Boolean));
+    const entries = new Map<string, "board" | "todo" | "both">();
+
+    boardNames.forEach((name) => {
+      entries.set(name, todoNames.has(name) ? "both" : "board");
+    });
+    todoNames.forEach((name) => {
+      entries.set(name, entries.has(name) ? "both" : "todo");
+    });
+
+    return [...entries.entries()]
+      .filter(([name, location]) => {
+        if (missingManualFilter === "board" && location !== "board" && location !== "both") return false;
+        if (missingManualFilter === "todo" && location !== "todo" && location !== "both") return false;
+        const image = images[fullCardContext(name, cardOverrides)] || images[name];
+        return image?.manual !== true;
+      })
+      .map(([name]) => name)
+      .sort((a, b) => a.localeCompare(b));
+  }, [board, todos, images, cardOverrides, missingManualFilter]);
   if (!board) return <section className="board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load the board."}</p></section>;
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
@@ -228,6 +251,32 @@ function Board() {
       {searchQuery.trim() && <div className="name-search-grid">
         {searchMatches.map((fullName, index) => <div className="name-search-card" key={`${fullName}-${index}`}><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={false} onOpen={() => setModalName(fullName)} /></div>)}
       </div>}
+    </section>
+    <section className="missing-manual-section">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">IMAGE AUDIT</p>
+          <h2>Cards without manual images.</h2>
+        </div>
+        <strong className="missing-manual-count">{missingManualCards.length} cards</strong>
+      </div>
+      <div className="missing-manual-filters" aria-label="Filter cards without manual images">
+        <button type="button" className={missingManualFilter === "all" ? "active" : ""} onClick={() => setMissingManualFilter("all")}>All</button>
+        <button type="button" className={missingManualFilter === "board" ? "active" : ""} onClick={() => setMissingManualFilter("board")}>Board only</button>
+        <button type="button" className={missingManualFilter === "todo" ? "active" : ""} onClick={() => setMissingManualFilter("todo")}>TODO only</button>
+      </div>
+      {missingManualCards.length === 0
+        ? <p className="empty-result">Every card in this filter has a manual image.</p>
+        : <div className="name-search-grid missing-manual-grid">
+            {missingManualCards.map((fullName) => <div className="name-search-card" key={fullName}>
+              <Cell
+                name={cardLabel(fullName, cardOverrides)}
+                image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]}
+                selected={false}
+                onOpen={() => setModalName(fullName)}
+              />
+            </div>)}
+          </div>}
     </section>
     {modalName && <ImageModal
       name={cardName(modalName, cardOverrides)}

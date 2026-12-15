@@ -263,6 +263,12 @@
 .name-search-grid{display:grid;grid-template-columns:repeat(auto-fill,132px);gap:12px;margin-top:18px}
 .name-search-card,.name-search-card .cell{width:132px;height:132px}
 .name-search-card .cell{flex:none;font-size:11px}
+.missing-manual-section{border-top:1px solid #30352e;padding-top:42px;margin-top:42px}
+.missing-manual-count{font:11px "DM Mono",monospace;color:#969d92}
+.missing-manual-filters{display:flex;gap:6px;margin:18px 0}
+.missing-manual-filters button{background:#1b1e1b;border:1px solid #42473e;color:#969d92;border-radius:5px;padding:8px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.missing-manual-filters button.active{border-color:#d6f25d;color:#d6f25d;background:#252a24}
+.missing-manual-grid{margin-top:18px}
 .market-page{padding:18px 0 24px}
 .market-page>.back-button{margin-bottom:10px}
 .market-heading{display:flex;justify-content:space-between;align-items:end;margin-bottom:10px}

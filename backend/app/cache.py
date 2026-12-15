@@ -53,3 +53,21 @@ class ImageCache:
         await self.redis.set(
             cache_key(query, self.namespace), value.model_dump_json(), ex=self.ttl_seconds
         )
+
+    async def purge_provider_entries(self) -> int:
+        """Remove every provider default lookup on startup, without touching manual JSON."""
+        scan = getattr(self.redis, "scan_iter", None)
+        if scan is None:
+            return 0
+        try:
+            keys = [key async for key in scan(match="image:*")]
+            if not keys:
+                return 0
+            delete = getattr(self.redis, "delete", None)
+            if delete is None:
+                return 0
+            deleted = await delete(*keys)
+            return int(deleted or 0)
+        except Exception:
+            logger.exception("cache_startup_purge_failed")
+            return 0

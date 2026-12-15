@@ -1,6 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -20,6 +22,7 @@ class Settings(BaseSettings):
     use_manual_images: bool = True
     # Search for "Name (Context)" as written in the workbook. False searches the bare name.
     image_search_include_context: bool = True
+    image_search_mode: Literal["words", "full", "name"] = "words"
     manual_images_file: str = "data/manual_images.json"
     uploads_dir: str = "data/uploads"
     model_config = SettingsConfigDict(

@@ -106,8 +106,8 @@ def test_context_is_part_of_the_search_by_default(make_client):
     with client:
         client.post("/api/v1/images", json={"queries": ["Malenia (Elden Ring)"]})
         client.get("/api/v1/images/options", params={"q": "Malenia (Elden Ring)"})
-    assert set(provider.queries) == {"Malenia (Elden Ring)"}
-    assert comparison == ["Malenia (Elden Ring)"]
+    assert set(provider.queries) == {"Malenia Elden Ring"}
+    assert comparison == ["Malenia Elden Ring"]
 
 
 def test_context_can_be_switched_off_for_every_path(make_client):
@@ -128,6 +128,25 @@ def test_spacing_and_case_do_not_create_a_second_cache_entry(make_client):
 
 
 def test_search_term():
-    assert search_term("  Malenia   (Elden Ring) ") == "Malenia (Elden Ring)"
+    assert search_term("  Malenia   (Elden Ring) ", mode="full") == "Malenia (Elden Ring)"
     assert search_term("Malenia (Elden Ring)", include_context=False) == "Malenia"
     assert search_term("(Only Context)", include_context=False) == "(Only Context)"
+
+
+def test_search_modes():
+    assert search_term("Malenia (Elden Ring)", mode="words") == "Malenia Elden Ring"
+    assert search_term("Malenia  (Elden Ring)", mode="full") == "Malenia (Elden Ring)"
+    assert search_term("Malenia (Elden Ring)", mode="name") == "Malenia"
+    assert search_term("Malenia (Elden Ring)", include_context=False) == "Malenia"
+    assert search_term("(Only Context)", mode="words") == "Only Context"
+    assert search_term("Pikachu", mode="words") == "Pikachu"
+
+
+def test_default_mode_sends_words_and_card_matches_options(make_client):
+    client, provider, _ = make_client()
+    client.__enter__()
+    card = client.post("/api/v1/images", json={"queries": ["Malenia (Elden Ring)"]}).json()["results"]["Malenia (Elden Ring)"]
+    options = client.get("/api/v1/images/options", params={"q": "Malenia (Elden Ring)"}).json()
+    assert provider.queries[0] == "Malenia Elden Ring"
+    assert options["active"]["image_url"] == card["image_url"]
+    client.__exit__(None, None, None)

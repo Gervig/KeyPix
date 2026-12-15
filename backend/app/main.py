@@ -45,7 +45,7 @@ from .query import normalize_query
 from .providers import MockImageProvider, ProviderError
 from .providers.ddgs_provider import DDGSProvider
 from .providers.icrawler_provider import ICrawlerProvider
-from .query import image_query
+from .query import image_query, search_term
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -94,6 +94,9 @@ def create_app(
         board_state_path,
         lambda: load_board(board_path),
     )
+
+    def term(query: str) -> str:
+        return search_term(query, settings.image_search_include_context)
 
     def manual_key(query: str) -> str:
         return normalize_query(query)
@@ -192,6 +195,7 @@ def create_app(
             raise HTTPException(status_code=422, detail="Query must not be blank")
         cache: ImageCache = request.app.state.cache
         manual_entry = get_manual_entry(normalized)
+        normalized_search = term(normalized)
         if settings.use_manual_images and manual_entry and manual_entry.get("value"):
             return ImageResponse(
                 query=normalized,
@@ -201,7 +205,7 @@ def create_app(
                 manual=True,
                 crop=crop_from_entry(manual_entry),
             )
-        cached = await cache.get(normalized)
+        cached = await cache.get(normalized_search)
         if cached:
             logger.info("image_lookup cache_hit provider=%s", settings.image_provider.casefold())
             return ImageResponse(
@@ -212,7 +216,7 @@ def create_app(
         logger.info("image_lookup cache_miss provider=%s", settings.image_provider.casefold())
         started = perf_counter()
         try:
-            result = await request.app.state.provider.search_images(normalized)
+            result = await request.app.state.provider.search_images(normalized_search)
         except ProviderError:
             logger.warning(
                 "image_lookup provider_failed provider=%s duration_ms=%.1f",
@@ -229,7 +233,7 @@ def create_app(
         if result is None:
             raise HTTPException(status_code=404, detail="No image found for this query")
         try:
-            await cache.put(normalized, result)
+            await cache.put(normalized_search, result)
         except Exception:
             logger.exception("Could not cache successful image result")
         return ImageResponse(query=normalized, cached=False, **result.model_dump())
@@ -252,7 +256,7 @@ def create_app(
         async def lookup(query: str):
             async with semaphore:
                 nonlocal cache_hits, cache_misses, provider_failures, provider_duration_ms
-                search_query = image_query(query)
+                search_query = term(query)
                 manual_entry = get_manual_entry(query)
                 if settings.use_manual_images and manual_entry and manual_entry.get("value"):
                     response = ImageResponse(
@@ -318,6 +322,7 @@ def create_app(
             raise HTTPException(status_code=422, detail="Query must not be blank")
 
         manual_entry = get_manual_entry(query)
+        search = term(query)
         active = None
         if settings.use_manual_images and manual_entry and manual_entry.get("value"):
             value = str(manual_entry["value"])
@@ -330,7 +335,7 @@ def create_app(
                 crop=crop_from_entry(manual_entry),
             )
         else:
-            cached = await request.app.state.cache.get(query)
+            cached = await request.app.state.cache.get(search)
             if cached:
                 active = ImageResponse(
                     query=query,
@@ -339,9 +344,14 @@ def create_app(
                 )
             if not active:
                 try:
-                    live = await request.app.state.provider.search_images(query)
+                    live = await request.app.state.provider.search_images(search)
                     if live:
                         active = ImageResponse(query=query, cached=False, **live.model_dump())
+                        try:
+                            # Remember it, so the card and this window keep showing the same image.
+                            await request.app.state.cache.put(search, live)
+                        except Exception:
+                            logger.exception("Could not cache image options result")
                 except (ProviderError, ValueError, TimeoutError):
                     active = None
 
@@ -351,7 +361,7 @@ def create_app(
                 settings.ddgs_result_count,
                 settings.provider_timeout_seconds,
             )
-            found = await search_provider.search_comparison(query, limit)
+            found = await search_provider.search_comparison(search, limit)
             results = found
         except (ProviderError, ValueError, TimeoutError):
             logger.warning("Could not load image options for query=%s", query)

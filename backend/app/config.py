@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     provider_timeout_seconds: float = Field(default=8, gt=0)
     cors_origins: str = "http://localhost:5173"
     use_manual_images: bool = True
+    # Search for "Name (Context)" as written in the workbook. False searches the bare name.
+    image_search_include_context: bool = True
     manual_images_file: str = "data/manual_images.json"
     uploads_dir: str = "data/uploads"
     model_config = SettingsConfigDict(

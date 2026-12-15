@@ -15,6 +15,14 @@ import {
   type VersusCard,
 } from "./versusLogic";
 
+/* TODOS:
+
+in the list below it should show: guessed : actual. guessed = green if correct red if wrong
+the 2 large cards in versus should be clickable an opens image options
+the list below should be vertically longer, right now it's very short and you have to scroll inside it a lot
+
+*/
+
 type HistoryEntry = {
   id: number;
   left: string;

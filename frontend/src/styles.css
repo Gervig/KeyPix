@@ -364,8 +364,8 @@
 .versus-end-panel>strong{display:block;font-size:44px;color:#d6f25d}.versus-end-panel>span{color:#969d92}
 .versus-end-panel>div{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .versus-results-layout{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:16px;margin-top:24px}
-.versus-history{max-height:80vh;overflow:auto;border:1px solid #30352e;border-radius:8px;padding:12px}
-.versus-history-row{display:grid;grid-template-columns:42px 1fr 78px 1fr 54px 76px;align-items:center;gap:8px;border-bottom:1px solid #30352e;padding:8px 0}
+.versus-history{max-height:360px;overflow:auto;border:1px solid #30352e;border-radius:8px;padding:12px}
+.versus-history-row{display:grid;grid-template-columns:42px 1fr 34px 1fr 54px auto;align-items:center;gap:8px;border-bottom:1px solid #30352e;padding:8px 0}
 .versus-history-row>b{font:10px "DM Mono",monospace;color:#969d92}
 .versus-history-card{display:flex;align-items:center;gap:6px;min-width:0;font-size:11px}
 .versus-history-card span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -409,7 +409,7 @@
   .versus-play-area{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto;gap:8px}
   .versus-guess-buttons{grid-column:1/-1;grid-row:2}
   .versus-card strong{font-size:11px}.versus-card span{font-size:9px}
-  .versus-results-layout{grid-template-columns:1fr}.versus-history-row{grid-template-columns:32px 1fr 62px 1fr 42px 62px}
+  .versus-results-layout{grid-template-columns:1fr}.versus-history-row{grid-template-columns:32px 1fr 28px 1fr 42px auto}
   .versus-history-image{width:34px;height:34px}.versus-swap-preview{grid-template-columns:1fr}
 }
 @media(max-width:760px){.game-card-grid,.mode-grid{grid-template-columns:1fr}.combo-heading{display:block}.combo-controls{margin-top:16px;justify-content:space-between}.combo-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.combo-results{grid-template-columns:1fr}}
@@ -426,14 +426,10 @@
 .image-option-image{width:100%;height:100%;object-fit:cover}
 .image-option-ready{position:absolute;right:5px;bottom:5px;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:#d6f25d;color:#111;font-size:11px;font-weight:700}
 @media(max-width:760px){.image-modal-backdrop{padding:8px}.image-modal{width:calc(100vw - 16px);max-height:calc(100vh - 16px)}.image-modal-body{grid-template-columns:1fr}.crop-workspace,.modal-empty,.image-options-grid{height:55vh}.image-options-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.image-modal-header h2{font-size:18px}}
+.versus-mode-toggle{display:flex;gap:0;border:1px solid #4a5145;border-radius:5px;overflow:hidden;align-self:end}
+.versus-mode-toggle button{border:0;background:#20231f;color:#d6f25d;padding:9px 14px;font:11px "DM Mono",monospace;cursor:pointer}
+.versus-mode-toggle button.active{background:#d6f25d;color:#111}
+.versus-mode-toggle button:disabled:not(.active){opacity:.4;cursor:not-allowed}
+.versus-heading-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap}
+@media(max-width:760px){.versus-heading-controls{margin-top:14px}.versus-heading-controls .maze-seed-bar{margin-top:0!important}}
 .versus-highscores .versus-score-mode{display:inline;margin:0 0 0 6px;color:#777e73;font:9px "DM Mono",monospace}
-
-.versus-card.clickable{cursor:pointer}
-.versus-card.clickable:hover,.versus-card.clickable:focus-visible{border-color:#d6f25d;outline:none}
-.versus-mode-select .intro{margin:0 0 4px}
-.versus-mode-select .mode-card:disabled{opacity:.5;cursor:wait}
-.versus-history-row>.versus-history-compare{display:flex;justify-content:center;align-items:center;gap:5px;font:600 18px "DM Mono",monospace;color:#fff}
-.versus-history-compare i{font-style:normal;color:#777e73}
-.versus-history-compare b{font-weight:600;color:#fff}
-.versus-history-compare b.ok{color:#d6f25d}
-.versus-history-compare b.bad{color:#e36c64}

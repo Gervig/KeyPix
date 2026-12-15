@@ -508,6 +508,18 @@ export function EditBoardPage() {
               />
               <span>Has cards on board</span>
             </label>
+            <button
+                  type="button"
+                  className="context-expand-all"
+                  disabled={contextGroups.length === 0}
+                  onClick={() => setExpandedContexts(
+                    contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context))
+                      ? new Set()
+                      : new Set(contextGroups.map(([context]) => context)),
+                  )}
+                >
+                  {contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context)) ? "Collapse all" : "Expand all"}
+                </button>
             <label>
               Sort
               <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>

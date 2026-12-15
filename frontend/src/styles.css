@@ -104,6 +104,8 @@
 .context-metrics-controls select,.context-metrics-controls input{background:#1b1e1b;border:1px solid #42473e;color:#fff;border-radius:5px;padding:8px}
 .context-metrics-controls .context-board-filter{display:flex;align-items:center;gap:7px;height:36px;padding:0 8px;border:1px solid #42473e;border-radius:5px;white-space:nowrap}
 .context-metrics-controls .context-board-filter input{width:16px;height:16px;margin:0;padding:0;accent-color:#d6f25d}
+.context-metrics-controls .context-expand-all{height:36px;padding:0 12px;border:1px solid #4a5145;border-radius:5px;background:#20231f;color:#d6f25d;font:11px "DM Mono",monospace;cursor:pointer;white-space:nowrap}
+.context-metrics-controls .context-expand-all:disabled{opacity:.4;cursor:not-allowed}
 .context-card-range{width:220px;display:grid;gap:5px}
 .context-card-range-label{display:flex;justify-content:space-between;color:#969d92;font:10px "DM Mono",monospace}
 .context-card-range-label strong{color:#d6f25d}
@@ -120,12 +122,12 @@
 .context-group-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;background:none;border:0;color:#d4d8ce;padding:9px;text-align:left;cursor:pointer}
 .context-group-name{display:flex;align-items:center;gap:10px;min-width:0}
 .context-group-name>strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.context-group-metrics{display:flex;align-items:center;gap:5px;font:10px "DM Mono",monospace}
-.context-group-metrics b{min-width:30px;border-radius:4px;padding:3px 6px;text-align:center}
-.context-total{color:#d4d8ce;background:#30352e}
-.context-on-board{color:#111;background:#d6f25d}
-.context-in-todo{color:#fff;background:#9a4d45}
-.context-percentage{color:#d6f25d;background:#252a24}
+.context-group-toggle .context-group-metrics{display:flex;align-items:center;gap:10px}
+.context-group-toggle .context-group-metrics b{font:600 11px "DM Mono",monospace}
+.context-group-toggle .context-group-metrics .context-total{color:#fff}
+.context-group-toggle .context-group-metrics .context-on-board{color:#d6f25d}
+.context-group-toggle .context-group-metrics .context-in-todo{color:#ff6868}
+.context-group-toggle .context-group-metrics .context-percentage{color:#fff}
 .context-group-toggle b{color:#d6f25d;font:9px "DM Mono",monospace}
 .context-card-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;width:100%;padding:0 8px 8px}
 .context-card-button{position:relative;width:100%;aspect-ratio:1;border:1px solid #394035;background:#20251f;color:#d4d8ce;border-radius:4px;padding:0;overflow:hidden;cursor:pointer}

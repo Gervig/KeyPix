@@ -36,13 +36,13 @@ The normalized query is hashed with SHA-256. The key format is:
 The application creates the cache with a provider-specific namespace:
 
 ```text
-image:v4:<configured-provider>
+image:v5:<configured-provider>
 ```
 
 For example, a DDGS lookup has a key shaped like:
 
 ```text
-image:v4:ddgs:query:<sha256-of-normalized-query>
+image:v5:ddgs:query:<sha256-of-normalized-query>
 ```
 
 The provider namespace is important when switching providers. A result created

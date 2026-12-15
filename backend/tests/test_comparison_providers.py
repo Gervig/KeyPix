@@ -23,6 +23,31 @@ def test_ddgs_result_without_image_is_ignored():
 
 
 @pytest.mark.asyncio
+async def test_ddgs_default_lookup_skips_irrelevant_first_result(monkeypatch):
+    class FakeDDGS:
+        def __init__(self, **kwargs):
+            pass
+
+        def images(self, query, **kwargs):
+            return [
+                {
+                    "title": "Geralt the wrestler news",
+                    "image": "https://example.com/news.jpg",
+                },
+                {
+                    "title": "Geralt of Rivia The Witcher character art",
+                    "image": "https://example.com/geralt.jpg",
+                    "thumbnail": "https://example.com/geralt-thumb.jpg",
+                },
+            ]
+
+    monkeypatch.setattr("app.providers.ddgs_provider.DDGS", FakeDDGS)
+    result = await DDGSProvider().search_images("Geralt (The Witcher)")
+    assert result is not None
+    assert result.image_url == "https://example.com/geralt.jpg"
+
+
+@pytest.mark.asyncio
 async def test_ddgs_search_normalizes_results(monkeypatch):
     class FakeDDGS:
         def __init__(self, **kwargs):

@@ -163,7 +163,7 @@ remote `image_url`; use the comparison endpoint for
 `icrawler_bing`.
 
 Successful normal results are stored under a provider-specific, versioned Redis
-key such as `image:v4:ddgs:query:<sha256-of-normalized-query>` for seven days
+key such as `image:v5:ddgs:query:<sha256-of-normalized-query>` for seven days
 by default. Provider-specific namespaces prevent old mock results from being
 returned after switching to DDGS.
 Comparison results are not cached: they are explicitly live samples for

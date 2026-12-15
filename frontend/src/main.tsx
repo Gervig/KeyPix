@@ -7,6 +7,7 @@ import { diamondRows as buildDiamondRows } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
+import { seededRandom } from "./random";
 
 type ImageCrop = { x: number; y: number; width: number; height: number };
 type ImageResult = { image_url: string; thumbnail_url?: string; title?: string; crop?: ImageCrop; manual?: boolean };
@@ -1073,21 +1074,6 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ queries }) },
     ).then((response) => setImages(response.results || {})).catch(() => undefined);
   }, [board]);
-
-  function seededRandom(input: string) {
-    let hash = 2166136261;
-    for (let index = 0; index < input.length; index += 1) {
-      hash ^= input.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return () => {
-      hash += 0x6D2B79F5;
-      let value = hash;
-      value = Math.imul(value ^ (value >>> 15), value | 1);
-      value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-      return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-    };
-  }
 
   function mazeCardScore(position: number) {
     if (!board) return 1;

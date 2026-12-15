@@ -27,4 +27,11 @@ export const gameConfig = {
     revealPointsBeforePurchase: false, // Reveal tier and points while the round is in progress.
     highscoresKept: 5, // Maximum number of session high-score entries.
   },
+  versus: {
+    lives: 5, // Starting lives for a run.
+    equalPairChance: 0.15, // Chance of a round selecting two cards from the same tier.
+    scoreMode: "roundsSurvived", // "roundsSurvived" or "correctGuesses".
+    highscoresKept: 5, // Maximum number of session high-score entries.
+    showSeed: true, // Hide seed UI and seedless high scores when false.
+  },
 } as const;

@@ -214,3 +214,6 @@ frontend/dist/
 /data/
 docs/diamond_tier_list.xlsx
 /backend/manual_images.json
+
+# git patches
+*.patch

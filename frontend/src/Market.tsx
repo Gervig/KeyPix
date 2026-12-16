@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useSpaceKey } from "./useSpaceKey";
 import { API, fetchJson, getBoard, type BoardData } from "./boardApi";
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
@@ -139,6 +140,9 @@ export function Market({ onBack }: { onBack: () => void }) {
     });
   }
 
+  // Space: after purchasing, start a new round with a new seed.
+  useSpaceKey(ended ? () => resetRound() : null, { phase: "end", armDelayMs: 600 });
+
   return <section className="market-page">
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <div className="market-heading">
@@ -179,7 +183,7 @@ export function Market({ onBack }: { onBack: () => void }) {
                       <b>Best {bestScore} · {achieved}% achieved</b>
                     </div>
                     <div className="market-end-actions">
-                      <button type="button" onClick={() => resetRound()}>Play again ↻</button>
+                      <button type="button" onClick={() => resetRound()}>Play again ↻ <kbd className="key-hint">Space</kbd></button>
                       <button type="button" onClick={() => resetRound(seed)}>Replay this seed</button>
                     </div>
                   </div>

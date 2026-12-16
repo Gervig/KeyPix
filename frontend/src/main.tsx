@@ -10,6 +10,7 @@ import { EditBoardPage } from "./EditBoardPage";
 import { seededRandom } from "./random";
 import { Market } from "./Market";
 import { Versus } from "./Versus";
+import { useSpaceKey } from "./useSpaceKey";
 import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
@@ -1309,8 +1310,25 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     else setAttemptNumber((current) => current + 1);
   }
 
+  const cells = board ? board.grid.flat() : [];
+
+  function newMazeGame() {
+    refreshSeed();
+    setEnded(false);
+    setAttempts([]);
+    setAttemptNumber(1);
+    setPath([center]);
+    setUsedPositions(new Set());
+  }
+
+  // Space: submit the current attempt while playing, start a new game (new seed) once finished.
+  const mazeCanSubmit = mazeSelectionCount() === gameConfig.mazeRun.movesPerAttempt && attempts.length < gameConfig.mazeRun.attemptsPerSeed;
+  useSpaceKey(
+    !board || !mazeMode ? null : ended ? newMazeGame : mazeCanSubmit ? submitMazeAttempt : () => undefined,
+    { phase: ended ? "end" : "run", armDelayMs: ended ? 600 : 0 },
+  );
+
   if (!board) return <section className="maze-page"><p>Loading maze...</p></section>;
-  const cells = board.grid.flat();
 
   if (!mazeMode) return <section className="maze-page">
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
@@ -1402,7 +1420,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       <aside className="maze-side">
         <div className="maze-progress"><span>Selections</span><strong>{mazeSelectionCount()} / {gameConfig.mazeRun.movesPerAttempt}</strong></div>
         <button type="button" className="maze-submit" disabled={mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt} onClick={submitMazeAttempt}>
-          {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"}
+          {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);
@@ -1411,6 +1429,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           setPath([center]);
           setUsedPositions(new Set());
         }}>Try again ↻</button>}
+        {ended && <button type="button" className="maze-submit" onClick={newMazeGame}>New game, new seed ↻ <kbd className="key-hint">Space</kbd></button>}
       </aside>
     </div>
     <div className="maze-results">
@@ -1643,6 +1662,13 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
     return Math.max(220, 34 * maxCards + Math.max(0, maxCards - 1) * 3 + 82);
   }
 
+  // Space: roll again / skip / submit while playing, start a new round once finished.
+  const comboCanSubmit = mode === "turn" ? uniqueContextCount() >= gameConfig.comboPicker.selectionsAllowed : true;
+  useSpaceKey(
+    !started || !mode ? null : ended ? tryAgain : comboCanSubmit ? submitAttempt : () => undefined,
+    { phase: ended ? "end" : "run", armDelayMs: ended ? 600 : 0 },
+  );
+
   if (!started) return <section className="combo-page">
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <p className="eyebrow">COMBO PICKER</p>
@@ -1657,17 +1683,11 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <div className="combo-heading">
       <div><p className="eyebrow">COMBO PICKER · {mode === "timed" ? "TIMED" : "TURN BASED"}</p><h1>{mode === "timed" ? `${timeLeft}s` : `${triesLeft} tries left`}</h1></div>
-      <div className="combo-controls">
-        <span>{selected.length} cards · {uniqueContextCount()} selection{uniqueContextCount() === 1 ? "" : "s"}</span>
-        {mode === "timed"
-          ? <button type="button" disabled={ended} onClick={submitAttempt}>{selected.length ? "Roll again" : "Skip"}</button>
-          : <button type="button" disabled={uniqueContextCount() < gameConfig.comboPicker.selectionsAllowed || ended} onClick={submitAttempt}>Submit</button>}
-      </div>
     </div>
     {ended && <div className="game-end-panel">
       <div className="game-end-summary">
         <div><p className="eyebrow">ROUND COMPLETE</p><strong>{attempts[0]?.score || 0}</strong><span>Best score</span></div>
-        <button type="button" onClick={tryAgain}>Try again ↻</button>
+        <button type="button" onClick={tryAgain}>Try again ↻ <kbd className="key-hint">Space</kbd></button>
       </div>
       {attempts[0] && <div className="best-attempt">
         {groupedAttemptIndexes(attempts[0].indexes).map((group) => <div className="selection-column" key={group.context}>
@@ -1686,6 +1706,7 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
       </div>}
     </div>}
     {comboEffect && <div key={comboEffect.key} className={`combo-effect combo-effect-${Math.min(comboEffect.count, 6)}`}>COMBO x{comboEffect.count}</div>}
+    <div className="combo-play">
     <div className="combo-grid">
       {roll.map((index) => {
         const name = cells[index];
@@ -1695,6 +1716,15 @@ function ComboPicker({ onBack }: { onBack: () => void }) {
           <span>{name}</span>{selected.includes(index) && <b>✓</b>}
         </button>;
       })}
+    </div>
+    <aside className="combo-side" aria-label="Selection and submit">
+      <strong className="combo-side-clock">{mode === "timed" ? `${timeLeft}s` : `${triesLeft} tries left`}</strong>
+      <span className="combo-side-count">{selected.length} cards</span>
+      <span className="combo-side-count">{uniqueContextCount()} selection{uniqueContextCount() === 1 ? "" : "s"}{mode === "turn" ? ` / ${gameConfig.comboPicker.selectionsAllowed}` : ""}</span>
+      {mode === "timed"
+        ? <button type="button" disabled={ended} onClick={submitAttempt}>{selected.length ? "Roll again" : "Skip"} <kbd className="key-hint">Space</kbd></button>
+        : <button type="button" disabled={uniqueContextCount() < gameConfig.comboPicker.selectionsAllowed || ended} onClick={submitAttempt}>Submit <kbd className="key-hint">Space</kbd></button>}
+    </aside>
     </div>
     <div className="combo-results" style={{ gridTemplateColumns: `minmax(0,1fr) ${highscoreWidth()}px` }}>
       <section>

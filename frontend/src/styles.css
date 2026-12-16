@@ -437,3 +437,15 @@
 .versus-history-compare b{font-weight:600;color:#fff}
 .versus-history-compare b.ok{color:#d6f25d}
 .versus-history-compare b.bad{color:#e36c64}
+
+.key-hint{margin-left:8px;padding:1px 6px;border:1px solid currentColor;border-radius:4px;font:9px "DM Mono",monospace;opacity:.6;vertical-align:middle}
+.combo-play{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:12px;align-items:start}
+.combo-side{position:sticky;top:16px;display:flex;flex-direction:column;gap:10px;border:1px solid #30352e;border-radius:8px;background:#171917;padding:16px}
+.combo-side-clock{font-size:28px;color:#d6f25d}
+.combo-side-count{font:11px "DM Mono",monospace;color:#969d92}
+.combo-side button{background:#d6f25d;border:0;border-radius:5px;padding:12px 16px;color:#111;cursor:pointer;font-weight:600}
+.combo-side button:disabled{opacity:.35;cursor:not-allowed}
+.combo-side .key-hint{opacity:.55}
+/* Wide screens: the panel sits in the free space right of the cards, so the card box keeps its full width. */
+@media(min-width:1810px){.combo-play{grid-template-columns:minmax(0,1fr) 0;gap:0}.combo-side{width:220px;margin-left:12px}}
+@media(max-width:900px){.combo-play{grid-template-columns:1fr}.combo-side{order:-1;top:0;z-index:5;flex-direction:row;flex-wrap:wrap;align-items:center;padding:10px 12px;margin-bottom:8px}.combo-side-clock{font-size:20px;margin-right:auto}}

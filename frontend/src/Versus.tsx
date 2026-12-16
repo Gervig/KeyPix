@@ -4,6 +4,7 @@ import { applyMove, diffMoves, pointsOf, slotRef, tierOf, type BoardState } from
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
 import { ImageModal } from "./main";
+import { useSpaceKey } from "./useSpaceKey";
 import {
   drawPair,
   type VersusMode,
@@ -400,6 +401,12 @@ export function Versus({ onBack }: { onBack: () => void }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  // Space: once the run is over, start a new run (new seed, same mode).
+  useSpaceKey(
+    started && ended && !swapEntry && !fixEntry && !modalCard ? () => startRun(randomSeed(), mode) : null,
+    { phase: "end", armDelayMs: 600 },
+  );
+
   function nextPair(
     runSnapshot: VersusCard[],
     seed: string,
@@ -674,7 +681,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
         <strong>{score}</strong><span>final score</span>
         {config.showSeed && <p>Seed {activeSeed}</p>}
         <div>
-          <button type="button" onClick={() => startRun(randomSeed(), mode)}>Play again with a new seed</button>
+          <button type="button" onClick={() => startRun(randomSeed(), mode)}>Play again with a new seed <kbd className="key-hint">Space</kbd></button>
           {config.showSeed && <button type="button" onClick={() => startRun(activeSeed, mode)}>Replay this seed</button>}
           <button type="button" onClick={() => { setStarted(false); setEnded(false); setCurrent(null); setHistory([]); }}>Change mode</button>
           <button type="button" onClick={onBack}>← All games</button>

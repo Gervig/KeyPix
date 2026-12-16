@@ -1,4 +1,4 @@
-import { Fragment, StrictMode, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, StrictMode, Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
@@ -10,6 +10,7 @@ import { EditBoardPage } from "./EditBoardPage";
 import { seededRandom } from "./random";
 import { Market } from "./Market";
 import { Versus } from "./Versus";
+const Dice = lazy(() => import("./Dice").then((module) => ({ default: module.Dice })));
 import { useSpaceKey } from "./useSpaceKey";
 import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, type ImageResult } from "./imageShared";
 
@@ -977,7 +978,7 @@ type GameMode = "timed" | "turn";
 type ComboAttempt = { id: number; indexes: number[]; names: string[]; score: number };
 
 function Games() {
-  const [activeGame, setActiveGame] = useState<"combo" | "maze" | "market" | "versus" | null>(null);
+  const [activeGame, setActiveGame] = useState<"combo" | "maze" | "market" | "versus" | "dice" | null>(null);
   return <section className="games-page">
     {activeGame === "combo"
       ? <ComboPicker onBack={() => setActiveGame(null)} />
@@ -987,6 +988,8 @@ function Games() {
       ? <Market onBack={() => setActiveGame(null)} />
       : activeGame === "versus"
       ? <Versus onBack={() => setActiveGame(null)} />
+      : activeGame === "dice"
+      ? <Suspense fallback={<p className="empty-result" role="status">Loading dice...</p>}><Dice onBack={() => setActiveGame(null)} /></Suspense>
       : <>
         <p className="eyebrow">KEYPIX ARCADE</p>
         <h1>Pick your <em>game.</em></h1>
@@ -995,6 +998,7 @@ function Games() {
           <button type="button" className="game-card" onClick={() => setActiveGame("maze")}><span className="game-card-number">02</span><h2>Maze run</h2><p>Plan a 5-move path across the diamond tiers.</p><span className="game-card-action">Play maze run ↗</span></button>
           <button type="button" className="game-card" onClick={() => setActiveGame("market")}><span className="game-card-number">03</span><h2>Market</h2><p>Spend a wallet wisely across five tiers of cards.</p><span className="game-card-action">Play market ↗</span></button>
           <button type="button" className="game-card" onClick={() => setActiveGame("versus")}><span className="game-card-number">04</span><h2>Versus</h2><p>Which card is higher? Equal? Don't lose your lives.</p><span className="game-card-action">Play versus ↗</span></button>
+          <button type="button" className="game-card" onClick={() => setActiveGame("dice")}><span className="game-card-number">05</span><h2>Dice</h2><p>Roll a column, a row, then a card. Three rolls to the best score.</p><span className="game-card-action">Play dice ↗</span></button>
         </div>
       </>}
   </section>;

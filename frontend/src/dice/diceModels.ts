@@ -26,7 +26,7 @@ export function loadDiceModel(): Promise<GLTF> {
           if (material.name.includes("Numbers")) {
             standard.color.setHex(0x000000);
             standard.emissive.setHex(0x39ff14);
-            standard.emissiveIntensity = 3;
+            standard.emissiveIntensity = 2.4;
             standard.toneMapped = false;
           } else if (material.name.includes("Dice")) {
             standard.color.setHex(0x0b0b0b);

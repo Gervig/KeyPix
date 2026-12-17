@@ -29,7 +29,7 @@ type Props = {
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
-  { die, className, idle = false, background = 0x121412, twist = 0, bloomStrength = 0.4 },
+  { die, className, idle = false, background = 0x121412, twist = 0, bloomStrength = 0.28 },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -45,6 +45,7 @@ export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
     if (!container) return;
     let disposed = false;
     let frame = 0;
+    let dirty = true; // render on demand: a resting die costs no GPU time
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(background);
@@ -75,6 +76,7 @@ export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
       composer.setSize(width, height);
+      dirty = true;
     };
     resize();
     const observer = new ResizeObserver(resize);
@@ -101,6 +103,7 @@ export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
         base.copy(landing(value));
         pivot.quaternion.copy(base);
         pivot.position.set(0, 0, 0);
+        dirty = true;
       },
       roll(value, ms = 1200) {
         const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -125,6 +128,7 @@ export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
       pivot = buildDie(gltf, die);
       pivot.quaternion.copy(base);
       scene.add(pivot);
+      dirty = true;
     }).catch((error) => console.error("Could not load the dice model", error));
 
     let last = performance.now();
@@ -132,6 +136,8 @@ export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
       frame = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+      if (!anim && !idleRef.current && !dirty) return;
+      dirty = false;
       if (pivot) {
         if (anim) {
           const t = Math.min(1, (now - anim.start) / anim.ms);

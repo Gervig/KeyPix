@@ -2,6 +2,7 @@ import logging
 import asyncio
 import base64
 import binascii
+import hashlib
 import io
 import json
 import re
@@ -16,6 +17,7 @@ from xml.etree import ElementTree as ET
 import redis.asyncio as redis
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 from PIL import Image, ImageOps
@@ -50,6 +52,21 @@ from .query import image_query, search_term
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
 MAX_QUERY_LENGTH = 500
+MAX_THUMB_SOURCE_BYTES = 12 * 1024 * 1024
+THUMB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+    "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+}
+
+
+def make_thumbnail(data: bytes, size: int) -> bytes:
+    """Square cover-crop JPEG of `size` pixels, used by the big card grids."""
+    with Image.open(io.BytesIO(data)) as opened:
+        image = ImageOps.exif_transpose(opened).convert("RGB")
+    image = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=82, optimize=True)
+    return buffer.getvalue()
 
 
 def square_crop_box(crop: CropRect, width: int, height: int) -> tuple[int, int, int]:
@@ -82,6 +99,9 @@ def create_app(
     comparison_root.mkdir(parents=True, exist_ok=True)
     uploads_root = (Path(__file__).resolve().parents[2] / settings.uploads_dir).resolve()
     uploads_root.mkdir(parents=True, exist_ok=True)
+    thumbs_root = uploads_root / "thumbs"
+    thumbs_root.mkdir(parents=True, exist_ok=True)
+    thumb_slots = asyncio.Semaphore(8)
     manual_images_path = (
         Path(__file__).resolve().parents[2] / settings.manual_images_file
     ).resolve()
@@ -315,6 +335,40 @@ def create_app(
                 for original, search_query in query_map.items()
             },
         )
+
+    @application.get("/api/v1/images/thumb")
+    async def image_thumb(
+        url: str = Query(..., min_length=1, max_length=2048),
+        size: int = Query(200, ge=32, le=512),
+    ):
+        """Small cached copy of a remote card image.
+
+        The Redis cache only remembers which image URL a card uses, so a big grid made the browser download
+        hundreds of full-size images from other websites on every visit. This keeps a resized copy on disk
+        (keyed by URL and size) and serves it with a long-lived Cache-Control header.
+        """
+        if not url.startswith(("http://", "https://")):
+            raise HTTPException(status_code=422, detail="Image URL is not allowed")
+        digest = hashlib.sha256(f"{size}|{url}".encode()).hexdigest()[:40]
+        path = thumbs_root / f"{digest}.jpg"
+        if not path.exists():
+            async with thumb_slots:
+                if not path.exists():
+                    try:
+                        async with httpx.AsyncClient(follow_redirects=True, timeout=15, headers=THUMB_HEADERS) as client:
+                            upstream = await client.get(url)
+                            upstream.raise_for_status()
+                            source = upstream.content
+                        if not source or len(source) > MAX_THUMB_SOURCE_BYTES:
+                            raise ValueError("empty or oversized image")
+                        data = await asyncio.to_thread(make_thumbnail, source, size)
+                    except (httpx.HTTPError, ValueError, OSError):
+                        logger.warning("thumb_failed url=%s", url[:120])
+                        raise HTTPException(status_code=502, detail="Could not create a thumbnail")
+                    temporary = path.with_suffix(".tmp")
+                    temporary.write_bytes(data)
+                    temporary.replace(path)
+        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @application.get("/api/v1/images/options", response_model=ImageOptionsResponse)
     async def image_options(request: Request, q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH), limit: int = Query(20, ge=1, le=100)):

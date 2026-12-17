@@ -68,15 +68,24 @@ export function eligibleFirstRolls(cells: DiceCell[][], taken: TakenSet): number
   return values;
 }
 
-/** Second-roll values: positions along the chosen line whose card is still available (intersection included). */
-export function eligibleSecondRolls(cells: DiceCell[][], taken: TakenSet, line: Line): number[] {
-  const values: number[] = [];
+export function isAvailable(cells: DiceCell[][], taken: TakenSet, x: number, y: number) {
+  return available(cells, taken, x, y);
+}
+
+/** Second roll: any position 1..n on the chosen line. */
+export function secondRollValues(n: number): number[] {
+  return Array.from({ length: n }, (_, index) => index + 1);
+}
+
+/** Cards still pickable on the chosen line (intersection included). Used for the free choice. */
+export function freeChoiceCells(cells: DiceCell[][], taken: TakenSet, line: Line): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
   for (let position = 0; position < cells.length; position += 1) {
     const x = line.kind === "column" ? line.index : position;
     const y = line.kind === "column" ? position : line.index;
-    if (available(cells, taken, x, y)) values.push(position + 1);
+    if (available(cells, taken, x, y)) out.push({ x, y });
   }
-  return values;
+  return out;
 }
 
 export function cellOnLine(line: Line, value: number) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { diceBoard } from "./diceLayout";
 import {
-  blockContains, cellKey, clampAnchor, eligibleFirstRolls, eligibleSecondRolls, lineCells, randomBoard, tieredBoard, totalScore,
+  blockContains, cellKey, clampAnchor, eligibleFirstRolls, freeChoiceCells, lineCells, secondRollValues, randomBoard, tieredBoard, totalScore,
 } from "./diceLogic";
 
 const size = 20;
@@ -47,10 +47,12 @@ describe("rolls", () => {
     const taken = new Set([cellKey(1, 0)]);
     expect(lineCells(cells, taken, 2, "both").some((cell) => cell.x === 1 && cell.y === 0)).toBe(false);
   });
-  it("second roll includes the intersection but not taken cards", () => {
+  it("second roll can land anywhere on the line, taken cards give a free choice of the rest", () => {
     const line = { kind: "column" as const, index: 1 };
-    expect(eligibleSecondRolls(cells, new Set(), line)).toEqual([1, 2, 3, 4]);
-    expect(eligibleSecondRolls(cells, new Set([cellKey(1, 2)]), line)).toEqual([1, 2, 4]);
+    expect(secondRollValues(4)).toEqual([1, 2, 3, 4]);
+    expect(freeChoiceCells(cells, new Set(), line)).toHaveLength(4);
+    const free = freeChoiceCells(cells, new Set([cellKey(1, 2)]), line);
+    expect(free).toEqual([{ x: 1, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 3 }]);
   });
   it("first rolls skip values with no clickable cards", () => {
     const empty = tieredBoard(grid, { x: 19, y: 19 }, 2);

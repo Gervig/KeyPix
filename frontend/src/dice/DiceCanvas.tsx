@@ -29,7 +29,7 @@ type Props = {
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
 
 export const DiceCanvas = forwardRef<DiceHandle, Props>(function DiceCanvas(
-  { die, className, idle = false, background = 0x121412, twist = 0, bloomStrength = 0.28 },
+  { die, className, idle = false, background = 0x121412, twist = 0, bloomStrength = 0.10 },
   ref,
 ) {
   const containerRef = useRef<HTMLDivElement | null>(null);

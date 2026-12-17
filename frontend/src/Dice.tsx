@@ -30,7 +30,6 @@ type Step = "roll1" | "line" | "roll2" | "free" | "done";
 type Anchor = { x: number; y: number };
 type DiceHighscore = { key: string; selection: string; seed?: string; score: number; cards: string[] };
 
-const TRAY_HEIGHT = 168; // fixed (see .dice-tray) so the grid never has to resize during play
 const HIGHSCORE_KEY = "keypix-dice-highscores-v2";
 
 function randomSeed() {
@@ -178,7 +177,6 @@ export function Dice({ onBack }: { onBack: () => void }) {
   const busyRef = useRef(false);
   const timers = useRef<number[]>([]);
   const gridWrapRef = useRef<HTMLDivElement>(null);
-  const trayRef = useRef<HTMLDivElement>(null);
   const n = DIE_SIDES[die];
   const grid = boardData?.grid ?? null;
   const size = grid?.length ?? 20;
@@ -249,7 +247,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
       const key = `${width}|${Math.round(top)}|${window.innerHeight}|${n}`;
       if (key === lastKey) return;
       lastKey = key;
-      const height = window.innerHeight - top - TRAY_HEIGHT - 12 - 34;
+      const height = window.innerHeight - top - 22;
       const gaps = 3 * n;
       const byHeight = Math.floor((height - 26 - gaps) / n);
       const byWidth = Math.floor((width - 30 - gaps) / n);
@@ -662,36 +660,6 @@ export function Dice({ onBack }: { onBack: () => void }) {
             ])}
           </div>
         </div>
-
-        <div className="dice-tray" ref={trayRef}>
-          <div className="dice-picks">
-            <div className="dice-picks-head"><p className="eyebrow">YOUR CARDS</p><strong>{score} <small>pts</small></strong></div>
-            <div className="dice-pick-slots">
-              {Array.from({ length: config.picks }, (_, slot) => {
-                const card = picks[slot];
-                const { thumb, original } = card ? sourceOf(card.name) : {};
-                return <div className={`dice-slot${card ? " filled" : ""}`} data-slot={slot} key={slot}>
-                  {card ? <>
-                    <span className="dice-slot-image"><CardImage thumb={thumb} original={original} alt={card.name} className="dice-cell-image" /></span>
-                    <span className="dice-slot-text"><b>{cardLabel(card.name)}</b><small>T{card.tier} · {card.points} pts</small></span>
-                  </> : <span className="dice-slot-empty">{slot + 1}</span>}
-                </div>;
-              })}
-            </div>
-          </div>
-          <div className="dice-scores">
-            <p className="eyebrow">SESSION HIGHSCORE · {mode.toUpperCase()} · {die}</p>
-            {visibleHighscores.length === 0 ? <p className="empty-result">No scores yet.</p> : visibleHighscores.map((entry, rank) => <div className="dice-score-row" key={entry.key}>
-              <span className="dice-score-rank">#{rank + 1}</span>
-              {entry.seed && <span className="dice-score-seed">seed {entry.seed}</span>}
-              <span className="dice-mini-row">{entry.cards.map((name, i) => {
-                const { thumb, original } = sourceOf(name);
-                return <span className="dice-mini" key={`${name}-${i}`} title={cardLabel(name)}><CardImage thumb={thumb} original={original} alt={name} className="dice-cell-image" /></span>;
-              })}</span>
-              <b>{entry.score} pts</b>
-            </div>)}
-          </div>
-        </div>
       </div>
 
       <aside className="dice-side">
@@ -699,6 +667,10 @@ export function Dice({ onBack }: { onBack: () => void }) {
         <button type="button" className="dice-stage" onClick={() => void rollDie()} disabled={rolling || ended || (step !== "roll1" && step !== "roll2")} aria-label={`Roll the ${die}`}>
           <DiceCanvas ref={dieRef} die={die} idle={!hasRolled} className="dice-stage-canvas" />
         </button>
+        {ended ? <div className="game-end-panel dice-end">
+          <div><p className="eyebrow">GAME OVER</p><strong>{score}</strong><span> points</span></div>
+          <button type="button" className="dice-primary" onClick={newGame}>Play again ↻ <kbd className="key-hint">Space</kbd></button>
+        </div> : <>
         <div className="dice-rolls">
           <div><small>Roll 1</small><b className="col-text">{roll1 ?? "–"}</b></div>
           <div><small>Roll 2</small><b className="row-text">{roll2 ?? "–"}</b></div>
@@ -706,10 +678,36 @@ export function Dice({ onBack }: { onBack: () => void }) {
         <button type="button" className="dice-primary" onClick={() => void rollDie()} disabled={rolling || ended || (step !== "roll1" && step !== "roll2")}>
           {rolling ? "Rolling…" : "Roll"} <kbd className="key-hint">Space</kbd>
         </button>
-        {ended && <div className="game-end-panel dice-end">
-          <div><p className="eyebrow">GAME OVER</p><strong>{score}</strong><span> points</span></div>
-          <button type="button" className="dice-primary" onClick={newGame}>Play again ↻ <kbd className="key-hint">Space</kbd></button>
-        </div>}
+        </>}
+      <div className="dice-tray">
+        <div className="dice-picks">
+          <div className="dice-picks-head"><p className="eyebrow">YOUR CARDS</p><strong>{score} <small>pts</small></strong></div>
+          <div className="dice-pick-slots">
+            {Array.from({ length: config.picks }, (_, slot) => {
+              const card = picks[slot];
+              const { thumb, original } = card ? sourceOf(card.name) : {};
+              return <div className={`dice-slot${card ? " filled" : ""}`} data-slot={slot} key={slot}>
+                {card ? <>
+                  <span className="dice-slot-image"><CardImage thumb={thumb} original={original} alt={card.name} className="dice-cell-image" /></span>
+                  <span className="dice-slot-text"><b>{cardLabel(card.name)}</b><small>T{card.tier} · {card.points} pts</small></span>
+                </> : <span className="dice-slot-empty">{slot + 1}</span>}
+              </div>;
+            })}
+          </div>
+        </div>
+        <div className="dice-scores">
+          <p className="eyebrow">SESSION HIGHSCORE · {mode.toUpperCase()} · {die}</p>
+          {visibleHighscores.length === 0 ? <p className="empty-result">No scores yet.</p> : visibleHighscores.map((entry, rank) => <div className="dice-score-row" key={entry.key}>
+            <span className="dice-score-rank">#{rank + 1}</span>
+            {entry.seed && <span className="dice-score-seed">seed {entry.seed}</span>}
+            <span className="dice-mini-row">{entry.cards.map((name, i) => {
+              const { thumb, original } = sourceOf(name);
+              return <span className="dice-mini" key={`${name}-${i}`} title={cardLabel(name)}><CardImage thumb={thumb} original={original} alt={name} className="dice-cell-image" /></span>;
+            })}</span>
+            <b>{entry.score} pts</b>
+          </div>)}
+        </div>
+      </div>
         {error && <p className="empty-result" role="alert">{error}</p>}
       </aside>
     </div>;

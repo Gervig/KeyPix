@@ -492,7 +492,7 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 /* play */
 .dice-cell-image{width:100%;height:100%;object-fit:cover;display:block}
 .dice-cell-placeholder{background:#252b25;color:#6f776b;display:grid;place-items:center;font-size:10px}
-.dice-play{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:18px;align-items:start}
+.dice-play{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;align-items:start}
 .dice-grid-wrap{overflow:visible}
 
 .dice-grid{display:grid;grid-template-columns:30px repeat(var(--n),var(--cell));gap:3px;width:max-content;margin:0 auto}
@@ -525,11 +525,11 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .dice-cell.empty{background:#161816}
 .dice-cell-name{position:absolute;left:2px;right:2px;bottom:2px;background:#111c;border-radius:3px;font-size:10px;line-height:1.1;padding:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dice-cell-check{position:absolute;top:2px;right:4px;color:#d6f25d;font-style:normal;font-weight:700;text-shadow:0 1px 3px #000}
-.dice-tray{display:grid;grid-template-columns:minmax(300px,1.3fr) minmax(240px,1fr);gap:14px;margin-top:12px;height:168px}
-.dice-tray>div{overflow:hidden;min-height:0}
-.dice-scores,.dice-picks{border:1px solid #30352e;border-radius:8px;padding:10px 14px;background:#171917;min-width:0}
-.dice-scores .eyebrow,.dice-picks .eyebrow{margin-bottom:8px}
-.dice-score-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #262a24;font-size:13px}
+.dice-tray{display:grid;gap:8px}
+.dice-scores,.dice-picks{border:1px solid #30352e;border-radius:8px;padding:8px 12px;background:#171917;min-width:0}
+.dice-scores .eyebrow,.dice-picks .eyebrow{margin-bottom:6px;font-size:10px}
+.dice-scores{min-height:112px}
+.dice-score-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid #262a24;font-size:13px}
 .dice-score-row:first-of-type{border-top:0}
 .dice-score-rank{color:#d6f25d;font:11px "DM Mono",monospace}
 .dice-score-seed{font:11px "DM Mono",monospace;color:#969d92}
@@ -537,31 +537,32 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .dice-mini-row{display:flex;gap:3px}
 .dice-mini{width:26px;height:26px;border-radius:3px;overflow:hidden;background:#252b25;display:block}
 .dice-picks-head{display:flex;justify-content:space-between;align-items:baseline}
-.dice-picks-head strong{font-size:30px;color:#d6f25d}
+.dice-picks-head strong{font-size:24px;color:#d6f25d}
 .dice-picks-head small{font-size:12px;color:#969d92}
-.dice-pick-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-.dice-slot{display:flex;align-items:center;gap:8px;border:1px dashed #3a4036;border-radius:6px;padding:6px;min-height:54px;min-width:0}
+.dice-pick-slots{display:grid;gap:6px}
+.dice-slot{display:flex;align-items:center;gap:8px;border:1px dashed #3a4036;border-radius:6px;padding:4px 6px;height:48px;min-width:0}
 .dice-slot.filled{border-style:solid;border-color:#d6f25d66;background:#1d221b}
-.dice-slot-image{width:42px;height:42px;border-radius:4px;overflow:hidden;flex:none;background:#252b25;display:block}
+.dice-slot-image{width:38px;height:38px;border-radius:4px;overflow:hidden;flex:none;background:#252b25;display:block}
 .dice-slot-text{display:grid;min-width:0;font-size:12px}
 .dice-slot-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dice-slot-text small{color:#969d92;font:10px "DM Mono",monospace}
 .dice-slot-empty{margin:auto;color:#4b5247;font:18px "DM Mono",monospace}
-.dice-end{display:grid;gap:10px;margin:0;padding:12px 14px}
-.dice-end strong{font-size:36px;color:#d6f25d}
-.dice-side{position:sticky;top:16px;display:grid;gap:10px}
-.dice-prompt{margin:0;min-height:40px;color:#c9cec4;font-size:14px;line-height:1.35}
-.dice-stage{padding:0;border:1px solid #30352e;border-radius:10px;background:#121412;overflow:hidden;cursor:pointer;width:100%;aspect-ratio:1}
+.dice-end{display:grid;gap:8px;margin:0;padding:10px 14px;height:112px;box-sizing:border-box}
+.dice-end strong{font-size:30px;color:#d6f25d}
+.dice-side{position:sticky;top:16px;display:grid;gap:8px}
+.dice-prompt{margin:0;height:56px;overflow:hidden;color:#c9cec4;font-size:14px;line-height:1.35}
+.dice-stage{padding:0;border:1px solid #30352e;border-radius:10px;background:#121412;overflow:hidden;cursor:pointer;width:min(100%,27vh);aspect-ratio:1;justify-self:center}
 .dice-stage:hover:not(:disabled){border-color:#d6f25d}
 .dice-stage:disabled{cursor:default}
 .dice-stage-canvas{width:100%;height:100%;pointer-events:none}
 .dice-rolls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.dice-rolls div{border:1px solid #30352e;border-radius:6px;padding:8px 10px;background:#171917;display:grid}
+.dice-rolls div{border:1px solid #30352e;border-radius:6px;padding:4px 10px;background:#171917;display:grid}
 .dice-rolls small{font:10px "DM Mono",monospace;color:#969d92}
-.dice-rolls b{font-size:28px}
+.dice-rolls b{font-size:22px}
 .col-text{color:#7dffa6}
 .row-text{color:#8fbdff}
-@media(max-width:900px){.dice-play{grid-template-columns:1fr}.dice-side{position:static;grid-template-columns:1fr 1fr}.dice-stage{max-width:240px}.dice-tray{grid-template-columns:1fr}.dice-picker{grid-template-columns:repeat(2,minmax(0,1fr))}.dice-mode-grid{grid-template-columns:1fr}.dice-cut-bar{display:block}}
+@media(max-height:900px){.dice-prompt{height:40px;font-size:13px}.dice-stage{width:min(100%,21vh)}.dice-rolls{display:none}.dice-scores{min-height:84px}.dice-score-row{padding:2px 0}.dice-slot{height:42px}.dice-slot-image{width:32px;height:32px}.dice-end{height:84px}}
+@media(max-width:900px){.dice-play{grid-template-columns:1fr}.dice-side{position:static}.dice-stage{max-width:240px}.dice-picker{grid-template-columns:repeat(2,minmax(0,1fr))}.dice-mode-grid{grid-template-columns:1fr}.dice-cut-bar{display:block}}
 
 /* the chosen card: grows in the middle of the screen, then flies into the list */
 .dice-fly{position:fixed;z-index:50;pointer-events:none;border-radius:8px;overflow:hidden;border:3px solid #d6f25d;box-shadow:0 0 40px #d6f25d66,0 12px 40px #000a;background:#171917;container-type:inline-size}

@@ -28,9 +28,10 @@ import { isDiceMuted, playDiceRoll, setDiceMuted } from "./dice/diceSound";
 type Phase = "mode" | "die" | "cut" | "play";
 type Step = "roll1" | "line" | "roll2" | "free" | "done";
 type Anchor = { x: number; y: number };
-type DiceHighscore = { key: string; mode: DiceMode; die: DieKey; seed?: string; score: number; cards: string[] };
+type DiceHighscore = { key: string; selection: string; seed?: string; score: number; cards: string[] };
 
-const HIGHSCORE_KEY = "keypix-dice-highscores";
+const TRAY_HEIGHT = 168; // fixed (see .dice-tray) so the grid never has to resize during play
+const HIGHSCORE_KEY = "keypix-dice-highscores-v2";
 
 function randomSeed() {
   return String(Math.floor(100000 + Math.random() * 900000));
@@ -40,7 +41,7 @@ function readHighscores(): DiceHighscore[] {
   try {
     const parsed = JSON.parse(sessionStorage.getItem(HIGHSCORE_KEY) || "[]");
     return Array.isArray(parsed)
-      ? parsed.filter((entry) => entry && typeof entry.key === "string" && Number.isFinite(entry.score) && Array.isArray(entry.cards))
+      ? parsed.filter((entry) => entry && typeof entry.key === "string" && typeof entry.selection === "string" && Number.isFinite(entry.score) && Array.isArray(entry.cards))
       : [];
   } catch {
     return [];
@@ -72,6 +73,34 @@ function CardImage({ thumb, original, alt, className }: { thumb?: string; origin
 
 // Kept for the whole session, so opening the game again shows the cards immediately.
 let imageCache: Record<string, ImageResult | null> = {};
+
+/**
+ * Warms the browser cache and decodes images ahead of time (a few at a time, so the page stays responsive).
+ * `urgent` jumps the queue: used for the cards of the board that is about to be shown.
+ */
+const preloaded = new Map<string, HTMLImageElement>();
+const preloadQueue: string[] = [];
+let preloadActive = 0;
+function pumpPreload() {
+  while (preloadActive < 8 && preloadQueue.length > 0) {
+    const url = preloadQueue.shift()!;
+    if (preloaded.has(url)) continue;
+    const image = new Image();
+    image.decoding = "async";
+    preloaded.set(url, image); // keeping the element alive keeps its decoded bitmap around
+    preloadActive += 1;
+    const done = () => { preloadActive -= 1; pumpPreload(); };
+    image.onload = () => { void (image.decode?.() ?? Promise.resolve()).catch(() => undefined); done(); };
+    image.onerror = () => { preloaded.delete(url); done(); };
+    image.src = url;
+  }
+}
+function preloadImages(urls: (string | undefined)[], urgent = false) {
+  const fresh = urls.filter((url): url is string => Boolean(url) && !preloaded.has(url as string));
+  if (urgent) preloadQueue.unshift(...fresh);
+  else preloadQueue.push(...fresh);
+  pumpPreload();
+}
 
 type CellViewProps = {
   x: number;
@@ -142,7 +171,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
   const [rolling, setRolling] = useState(false);
   const [hasRolled, setHasRolled] = useState(false);
   const [error, setError] = useState("");
-  const [cellSize, setCellSize] = useState({ w: 48, h: 48 });
+  const [cellSize, setCellSize] = useState(48);
 
   const dieRef = useRef<DiceHandle>(null);
   const pickerRefs = useRef<Partial<Record<DieKey, DiceHandle | null>>>({});
@@ -189,6 +218,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
     }
   }, [phase, grid, mode, n, seed, locked, size]);
   const cells = play.cells;
+  const selection = mode === "random" ? `random:${die}` : `tiered:${die}:${(locked ?? { x: size - 1, y: size - 1 }).x},${(locked ?? { x: size - 1, y: size - 1 }).y}`;
   const ended = phase === "play" && step === "done";
   const score = totalScore(picks);
 
@@ -199,49 +229,43 @@ export function Dice({ onBack }: { onBack: () => void }) {
   }, [images]);
   const sourceOf = (name: string) => thumbs[name] ?? {};
 
-  // The grid always fills the free width and height: no scrollbars, any size from 4 x 4 to 20 x 20.
-  // Cards may be a little wider than tall so a small grid still uses the whole width.
+  // Quietly load every card while the player is choosing a die.
+  useEffect(() => {
+    if (!grid || phase !== "die") return;
+    preloadImages(grid.flat().filter(Boolean).map((name) => { const { thumb, original } = thumbs[name] ?? {}; return thumb || original; }));
+  }, [grid, phase, thumbs]);
+
+  // The cards are squares sized to fit the free width and height, so the page never scrolls (4 x 4 up to 20 x 20).
+  // The size is only recalculated when the window or the die changes: the tray has a fixed height and the game-over
+  // panel lives in the side column, so nothing during play can make the grid resize.
   useLayoutEffect(() => {
     if (phase !== "play") return;
     const wrap = gridWrapRef.current;
     if (!wrap) return;
     let lastKey = "";
-    const compute = (force = false) => {
+    const compute = () => {
       const width = wrap.clientWidth;
       const top = wrap.getBoundingClientRect().top + window.scrollY;
-      const tray = trayRef.current?.offsetHeight ?? 0;
-      const key = `${width}|${top}|${tray}|${window.innerHeight}|${n}`;
-      if (!force && key === lastKey) return;
+      const key = `${width}|${Math.round(top)}|${window.innerHeight}|${n}`;
+      if (key === lastKey) return;
       lastKey = key;
-      const height = window.innerHeight - top - tray - 36;
+      const height = window.innerHeight - top - TRAY_HEIGHT - 12 - 34;
       const gaps = 3 * n;
-      const h = Math.max(14, Math.min(220, Math.floor((height - 26 - gaps) / n)));
-      const w = Math.max(14, Math.min(Math.floor(h * 1.6), Math.floor((width - 30 - gaps) / n)));
-      setCellSize({ w, h: Math.min(h, Math.floor(w * 1.6)) });
+      const byHeight = Math.floor((height - 26 - gaps) / n);
+      const byWidth = Math.floor((width - 30 - gaps) / n);
+      const side = Math.max(14, Math.min(200, byHeight, byWidth));
+      setCellSize(side);
+      // One-off safety check after the browser laid it out; it never runs again for the same window size.
+      window.requestAnimationFrame(() => {
+        const over = document.documentElement.scrollHeight - window.innerHeight;
+        if (over > 0) setCellSize((current) => Math.max(14, current - Math.ceil(over / (n + 1))));
+      });
     };
-    compute(true);
-    const observer = new ResizeObserver(() => compute());
-    observer.observe(wrap);
-    if (trayRef.current) observer.observe(trayRef.current);
-    const onResize = () => compute();
-    window.addEventListener("resize", onResize);
-    void document.fonts?.ready.then(() => compute());
-    return () => { observer.disconnect(); window.removeEventListener("resize", onResize); };
-  }, [phase, n, ended, cells]);
-
-  // Safety net: if anything else on the page still makes it scroll, shrink the cards a little.
-  // Measured after the browser has laid out the new size, never against a stale layout.
-  useEffect(() => {
-    if (phase !== "play") return;
-    const frame = window.requestAnimationFrame(() => {
-      const over = document.documentElement.scrollHeight - window.innerHeight;
-      if (over > 1) {
-        const step = Math.ceil(over / (n + 1));
-        setCellSize((current) => (current.h <= 14 ? current : { w: Math.max(14, current.w - step), h: Math.max(14, current.h - step) }));
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [phase, cellSize, n]);
+    compute();
+    window.addEventListener("resize", compute);
+    void document.fonts?.ready.then(compute);
+    return () => window.removeEventListener("resize", compute);
+  }, [phase, n]);
 
   function resetPlay() {
     timers.current.forEach((id) => window.clearTimeout(id));
@@ -268,9 +292,23 @@ export function Dice({ onBack }: { onBack: () => void }) {
     setPhase("play");
   }
 
+  /** While the die is rolling: load the images the next screen will show. */
+  function warmUp(next: DieKey) {
+    if (!grid) return;
+    const sources = (names: string[]) => names.map((name) => { const { thumb, original } = sourceOf(name); return thumb || original; });
+    if (mode === "random") {
+      try { preloadImages(sources(randomBoard(grid, DIE_SIDES[next], seed || "0").flat().map((cell) => cell.name)), true); } catch { /* shown as an error later */ }
+    } else if (DIE_SIDES[next] === size) {
+      preloadImages(sources(grid.flat().filter(Boolean)), true);
+    } else {
+      preloadImages(sources(grid.flat().filter(Boolean)), true); // the cut screen shows the whole board
+    }
+  }
+
   async function chooseDie(next: DieKey) {
     if (pickingDie) return;
     setPickingDie(next);
+    warmUp(next);
     playDiceRoll(900);
     await pickerRefs.current[next]?.roll(1 + Math.floor(Math.random() * DIE_SIDES[next]), 900);
     setPickingDie(null);
@@ -288,8 +326,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
 
   function newGame() {
     if (mode === "random") startGame(die, null, randomSeed());
-    else if (n === size) startGame(die, locked);
-    else { resetPlay(); setLocked(null); setHover(null); setPhase("cut"); }
+    else startGame(die, locked); // same die and same cut: only the back button leads to the selection screens
   }
 
   function changeSeed(value: string) {
@@ -309,12 +346,20 @@ export function Dice({ onBack }: { onBack: () => void }) {
   function finish(finalPicks: DiceCell[]) {
     setStep("done");
     const finalScore = totalScore(finalPicks);
-    const key = mode === "random" ? `random:${die}:${seed}` : `tiered:${die}`;
+    // A high score only counts against the same selection: mode, die and (tiered) the same cut.
+    const entry: DiceHighscore = {
+      key: `${selection}|${mode === "random" ? seed : Date.now()}`,
+      selection,
+      seed: mode === "random" ? seed : undefined,
+      score: finalScore,
+      cards: finalPicks.map((card) => card.name),
+    };
     setHighscores((current) => {
-      const previous = current.find((entry) => entry.key === key);
+      const previous = current.find((item) => item.key === entry.key);
       if (previous && previous.score >= finalScore) return current;
-      const entry: DiceHighscore = { key, mode, die, seed: mode === "random" ? seed : undefined, score: finalScore, cards: finalPicks.map((card) => card.name) };
-      const next = [...current.filter((item) => item.key !== key), entry];
+      const others = current.filter((item) => item.key !== entry.key);
+      const same = [...others.filter((item) => item.selection === selection), entry].sort((x, y) => y.score - x.score).slice(0, config.highscoresKept);
+      const next = [...others.filter((item) => item.selection !== selection), ...same];
       try { sessionStorage.setItem(HIGHSCORE_KEY, JSON.stringify(next)); } catch { /* optional */ }
       return next;
     });
@@ -469,7 +514,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
   );
 
   const visibleHighscores = highscores
-    .filter((entry) => entry.mode === mode && entry.die === die)
+    .filter((entry) => entry.selection === selection)
     .sort((a, b) => b.score - a.score)
     .slice(0, config.highscoresKept);
 
@@ -501,7 +546,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
     </div>;
   } else if (phase === "die") {
     body = <>
-      <p className="dice-hint">Pick a die. The sides decide the grid: d4 is 4 × 4 ... d20 is 20 × 20.</p>
+      <p className="dice-hint centered">Pick a die. The sides decide the grid: d4 is 4 × 4 ... d20 is 20 × 20.</p>
       <div className="dice-picker">
         {DICE.map((key) => <button
           type="button"
@@ -512,7 +557,17 @@ export function Dice({ onBack }: { onBack: () => void }) {
         >
           <DiceCanvas ref={(handle) => { pickerRefs.current[key] = handle; }} die={key} idle={pickingDie !== key} className="dice-pick-canvas" />
           <strong>{key}</strong>
-          <span>{DIE_SIDES[key]} × {DIE_SIDES[key]} grid</span>
+          <span>
+          {DIE_SIDES[key] === 10 ? (
+            <>
+              {DIE_SIDES[key]} × {DIE_SIDES[key]} grid
+              <br />
+              Yes I know it&apos;s a d100, fight me!
+            </>
+          ) : (
+            `${DIE_SIDES[key]} × ${DIE_SIDES[key]} grid`
+          )}
+        </span>
         </button>)}
       </div>
     </>;
@@ -564,7 +619,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
       return rolled || ((step === "roll2" || step === "free") && chosen) ? " on" : "";
     };
 
-    body = <div className="dice-play" style={{ "--n": n, "--cw": `${cellSize.w}px`, "--ch": `${cellSize.h}px` } as CSSProperties}>
+    body = <div className="dice-play" style={{ "--n": n, "--cell": `${cellSize}px` } as CSSProperties}>
       <div className="dice-main">
         <div className="dice-grid-wrap" ref={gridWrapRef}>
           <div className="dice-grid">
@@ -600,7 +655,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
                   original={original}
                   tone={tone}
                   clickable={clickableKeys.has(key)}
-                  showName={n <= 8 && cellSize.w >= 70}
+                  showName={n <= 8 && cellSize >= 70}
                   onPick={stable.pickCell}
                 />;
               }),
@@ -637,13 +692,6 @@ export function Dice({ onBack }: { onBack: () => void }) {
             </div>)}
           </div>
         </div>
-        {ended && <div className="game-end-panel dice-end">
-          <div><p className="eyebrow">GAME OVER</p><strong>{score}</strong><span> points</span></div>
-          <div className="market-end-actions">
-            <button type="button" onClick={newGame}>Play again ↻ <kbd className="key-hint">Space</kbd></button>
-          </div>
-        </div>}
-        {error && <p className="empty-result" role="alert">{error}</p>}
       </div>
 
       <aside className="dice-side">
@@ -658,6 +706,11 @@ export function Dice({ onBack }: { onBack: () => void }) {
         <button type="button" className="dice-primary" onClick={() => void rollDie()} disabled={rolling || ended || (step !== "roll1" && step !== "roll2")}>
           {rolling ? "Rolling…" : "Roll"} <kbd className="key-hint">Space</kbd>
         </button>
+        {ended && <div className="game-end-panel dice-end">
+          <div><p className="eyebrow">GAME OVER</p><strong>{score}</strong><span> points</span></div>
+          <button type="button" className="dice-primary" onClick={newGame}>Play again ↻ <kbd className="key-hint">Space</kbd></button>
+        </div>}
+        {error && <p className="empty-result" role="alert">{error}</p>}
       </aside>
     </div>;
   }

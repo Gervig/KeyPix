@@ -35,4 +35,11 @@ export const gameConfig = {
     showSeed: true, // Hide seed UI and seedless high scores when false.
     defaultMode: "balanced", // "balanced" (some equal-tier pairs, no repeats) or "shuffle" (pure random, cards can repeat).
   },
+  dice: {
+    picks: 3, // How many cards the player chooses per game.
+    rollMs: 1200, // Length of the roll animation (and sound).
+    highscoresKept: 3, // Session high-score entries shown for the current mode and die.
+    flyMs: 1700, // The chosen card grows, then flies down into your list.
+    revealMs: 250, // Pause after the card has landed before the next pick starts.
+  },
 } as const;

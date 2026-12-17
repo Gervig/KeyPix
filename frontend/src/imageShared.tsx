@@ -40,6 +40,7 @@ export function RemoteImage({
   return <img
     className={className}
     src={source}
+    decoding="async"
     alt={alt}
     style={style}
     onLoad={(event) => {

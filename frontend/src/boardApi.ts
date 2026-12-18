@@ -52,10 +52,27 @@ export function deleteTodo(name: string): Promise<BoardData> {
   });
 }
 
-/** "Name" + "Context" -> "Name (Context)"; a context typed with its own brackets is accepted too. */
+/** Removes one pair of brackets that wraps the whole text, e.g. "(Zelda)" -> "Zelda" but "Game (2019)" stays as it is. */
+function unwrapBrackets(text: string): string {
+  let result = text.trim();
+  while (result.startsWith("(") && result.endsWith(")")) {
+    let depth = 0;
+    let wrapsAll = true;
+    for (let index = 0; index < result.length; index += 1) {
+      if (result[index] === "(") depth += 1;
+      else if (result[index] === ")") depth -= 1;
+      if (depth === 0 && index < result.length - 1) { wrapsAll = false; break; }
+    }
+    if (!wrapsAll) break;
+    result = result.slice(1, -1).trim();
+  }
+  return result;
+}
+
+/** "Name" + "Context" -> "Name (Context)"; a context typed with its own wrapping brackets is accepted too. */
 export function composeCardName(name: string, context: string): string {
   const cleanName = name.trim();
-  const cleanContext = context.trim().replace(/^\(\s*/, "").replace(/\s*\)$/, "").trim();
+  const cleanContext = unwrapBrackets(context);
   return cleanContext ? `${cleanName} (${cleanContext})` : cleanName;
 }
 

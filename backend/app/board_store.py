@@ -155,3 +155,42 @@ class BoardStore:
             }
             self._write_unlocked(next_state)
             return next_state, None, None
+
+    async def rename_card(self, name: str, new_name: str):
+        """Rename one card in place (board slot or TODO list), keeping its position."""
+        async with self._lock:
+            state = self._read_unlocked()
+            trimmed = " ".join(new_name.split())
+            if not trimmed:
+                return None, "blank", state
+            grid = [row[:] for row in state["grid"]]
+            todos = state["todos"][:]
+            spot = None
+            for r, row in enumerate(grid):
+                for c, item in enumerate(row):
+                    if item == name:
+                        spot = ("grid", r, c)
+            if spot is None:
+                for i, item in enumerate(todos):
+                    if item == name:
+                        spot = ("todo", i, 0)
+            if spot is None:
+                return None, "unknown", state
+            if trimmed == name:
+                return state, None, None
+            folded = trimmed.casefold()
+            others = [item for row in grid for item in row if item and item != name] + [item for item in todos if item != name]
+            if any(item.casefold() == folded for item in others):
+                return None, "duplicate", state
+            if spot[0] == "grid":
+                grid[spot[1]][spot[2]] = trimmed
+            else:
+                todos[spot[1]] = trimmed
+            next_state = {
+                "version": 1,
+                "revision": state["revision"] + 1,
+                "grid": grid,
+                "todos": todos,
+            }
+            self._write_unlocked(next_state)
+            return next_state, None, None

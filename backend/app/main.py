@@ -27,6 +27,7 @@ from .config import Settings, get_settings
 from .board import load_board
 from .board_store import BoardStateCorrupt, BoardStore
 from .models import (
+    BoardRenameRequest,
     BoardResponse,
     BoardLayoutRequest,
     BoardTodoRequest,
@@ -468,9 +469,21 @@ def create_app(
         )
         entry = get_manual_entry(query)
         crop = crop_from_entry(entry)
+        if entry and entry.get("value"):
+            # A manual image takes priority everywhere, so choosing another image must replace it,
+            # otherwise the choice would only show in the image options window.
+            values = read_manual_images()
+            key = manual_key(query) if manual_key(query) in values else normalize_query(image_query(query) or query)
+            stored = values.get(key, entry)
+            if str(stored.get("value")) != image_url:
+                stored.pop("crop", None)
+                crop = None
+            stored["value"] = image_url
+            values[key] = stored
+            write_manual_images(values)
         if crop:
             result.crop = crop
-        await request.app.state.cache.put(query, result)
+        await request.app.state.cache.put(term(query), result)
         return {"status": "selected", "query": query, "image_url": image_url}
 
     @application.post("/api/v1/images/manual")
@@ -493,7 +506,7 @@ def create_app(
         values[manual_key(query)] = entry
         write_manual_images(values)
         await request.app.state.cache.put(
-            query,
+            term(query),
             ImageResult(
                 image_url=image_url,
                 thumbnail_url=image_url,
@@ -536,7 +549,7 @@ def create_app(
         values[manual_key(query)] = entry
         write_manual_images(values)
         await request.app.state.cache.put(
-            query,
+            term(query),
             ImageResult(
                 image_url=image_url,
                 thumbnail_url=image_url,
@@ -579,10 +592,10 @@ def create_app(
         values[manual_key(query)] = entry
         write_manual_images(values)
 
-        cached = await request.app.state.cache.get(query)
+        cached = await request.app.state.cache.get(term(query))
         if cached:
             await request.app.state.cache.put(
-                query,
+                term(query),
                 ImageResult(**{**cached.model_dump(exclude={"normalized_query", "cached_at"}), "crop": normalized_crop}),
             )
         return {"status": "saved", "query": query, "crop": normalized_crop}
@@ -691,7 +704,7 @@ def create_app(
         write_manual_images(values)
 
         await request.app.state.cache.put(
-            query,
+            term(query),
             ImageResult(
                 image_url=saved_url,
                 thumbnail_url=saved_url,
@@ -751,6 +764,36 @@ def create_app(
             raise HTTPException(status_code=422, detail="TODO name cannot be blank")
         if reason == "duplicate":
             raise HTTPException(status_code=409, detail="A card with that name already exists")
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.post("/api/v1/board/rename", response_model=BoardResponse)
+    async def rename_board_card(payload: BoardRenameRequest):
+        """Rename a card (name and/or context) for every page, keeping its place and its image."""
+        try:
+            state, reason, _ = await board_store.rename_card(payload.name, payload.new_name)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "blank":
+            raise HTTPException(status_code=422, detail="Card name cannot be blank")
+        if reason == "unknown":
+            raise HTTPException(status_code=404, detail="Card not found")
+        if reason == "duplicate":
+            raise HTTPException(status_code=409, detail="A card with that name already exists")
+        new_name = " ".join(payload.new_name.split())
+        if new_name != payload.name:
+            # The card keeps the image it had unless the new name already has one of its own.
+            values = read_manual_images()
+            old_entry = get_manual_entry(payload.name)
+            if old_entry and old_entry.get("value") and manual_key(new_name) not in values:
+                values[manual_key(new_name)] = dict(old_entry)
+                write_manual_images(values)
+            elif not old_entry:
+                cached_old = await application.state.cache.get(term(payload.name))
+                if cached_old and not await application.state.cache.get(term(new_name)):
+                    await application.state.cache.put(
+                        term(new_name),
+                        ImageResult(**cached_old.model_dump(exclude={"normalized_query", "cached_at"})),
+                    )
         return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
     @application.delete("/api/v1/board/todos", response_model=BoardResponse)

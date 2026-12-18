@@ -6,6 +6,7 @@ export const gameConfig = {
     cardsToChoose: 24,
   },
   mazeRun: {
+    ringOverlap: 0.15, // Balanced mode: how far (as a share of all cards) each ring may reach into its neighbours' cards.
     gridSize: 9,
     movesPerAttempt: 5,
     attemptsPerSeed: 4,
@@ -16,12 +17,14 @@ export const gameConfig = {
     cardsPerRow: 5, // Cards displayed in each market row.
     rows: [
       // Rows run from cheapest at the top to most expensive at the bottom.
-      // priceShare sets the row price; tier ranges prefer board tiers.
-      { priceShare: 0.10, tierMin: 33, tierMax: 39 },
-      { priceShare: 0.20, tierMin: 26, tierMax: 33 },
-      { priceShare: 0.30, tierMin: 19, tierMax: 26 },
-      { priceShare: 0.40, tierMin: 12, tierMax: 19 },
-      { priceShare: 0.50, tierMin: 1, tierMax: 12 },
+      // A card is worth 40 - tier points. Prices rise with the same pace as a row's middle value (about 0.06 points per
+      // coin), and the tier ranges are wide and overlap, so every row holds both bargains and overpriced cards.
+      // Higher rows are NOT automatically better value: the best basket mixes cards from several rows.
+      { priceShare: 0.10, tierMin: 32, tierMax: 39 },
+      { priceShare: 0.20, tierMin: 24, tierMax: 37 },
+      { priceShare: 0.30, tierMin: 16, tierMax: 34 },
+      { priceShare: 0.40, tierMin: 9, tierMax: 30 },
+      { priceShare: 0.50, tierMin: 1, tierMax: 24 },
     ],
     minPoolSize: 10, // Widen a row's tier range until at least this many unused cards qualify.
     revealPointsBeforePurchase: false, // Reveal tier and points while the round is in progress.

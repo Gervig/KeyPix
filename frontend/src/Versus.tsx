@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { API, fetchJson, useBoard } from "./boardApi";
+import { API, composeCardName, fetchJson, useBoard } from "./boardApi";
 import { applyMove, diffMoves, pointsOf, slotRef, tierOf, type BoardState } from "./boardLayout";
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
@@ -750,14 +750,21 @@ export function Versus({ onBack }: { onBack: () => void }) {
       onClose={() => setModalCard(null)}
       onDeleted={() => undefined}
       onChanged={(image) => setImages((current) => ({ ...current, [modalCard]: image }))}
-      onEdited={(name, context) => {
+      onEdited={async (name, context) => {
+        const target = composeCardName(name.trim() || cardText(modalCard).name, context);
+        if (!target || target === modalCard) return;
         try {
-          const overrides = JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}");
-          localStorage.setItem("keypix-card-overrides", JSON.stringify({
-            ...overrides,
-            [modalCard]: { name: name.trim() || cardText(modalCard).name, context: context.trim() },
-          }));
-        } catch {}
+          await boardApi.renameCard(modalCard, target);
+          // The run in progress keeps playing with the renamed card.
+          const swap = (value: string) => (value === modalCard ? target : value);
+          setSnapshot((cards) => cards.map((card) => ({ ...card, name: swap(card.name) })));
+          setCurrent((pair) => (pair ? [{ ...pair[0], name: swap(pair[0].name) }, { ...pair[1], name: swap(pair[1].name) }] : pair));
+          setHistory((entries) => entries.map((entry) => ({ ...entry, left: swap(entry.left), right: swap(entry.right) })));
+          setImages((current) => ({ ...current, [target]: current[modalCard] ?? null }));
+          setModalCard(target);
+        } catch (error) {
+          return error instanceof Error ? error.message : "Could not rename the card";
+        }
       }}
     />}
 

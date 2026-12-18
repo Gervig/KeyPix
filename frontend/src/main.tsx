@@ -1027,6 +1027,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [mazeMode, setMazeMode] = useState<MazeMode | null>(null);
   const [fog, setFog] = useState(false); // Fog of War: only the cards next to your head are visible and you cannot step back.
   const [fogPicking, setFogPicking] = useState(false);
+  const [revealed, setRevealed] = useState<Set<number>>(new Set()); // cards the player has seen in the fog; they stay revealed
   const [seed, setSeed] = useState(() => String(Math.floor(100000 + Math.random() * 900000)));
   const [gridIndexes, setGridIndexes] = useState<number[]>([]);
   const [path, setPath] = useState<number[]>([40]);
@@ -1159,11 +1160,24 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     const cardByPosition = assignMazeCards(cards, slots, mazeMode, random, gameConfig.mazeRun.ringOverlap);
     setGridIndexes(Array.from({ length: size * size }, (_, position) => position === center ? -1 : cardByPosition.get(position) ?? -1));
     setPath([center]);
+    setRevealed(new Set());
     setUsedPositions(new Set());
     setAttempts([]);
     setAttemptNumber(1);
     setEnded(false);
   }, [board, seed, mazeMode]);
+
+  useEffect(() => {
+    if (!fog) return;
+    const head = path[path.length - 1];
+    setRevealed((current) => {
+      const next = new Set(current);
+      for (let position = 0; position < size * size; position += 1) {
+        if (position === head || positionIsAdjacent(head, position)) next.add(position);
+      }
+      return next;
+    });
+  }, [path, fog]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1203,10 +1217,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return Math.max(Math.abs(fromRow - toRow), Math.abs(fromColumn - toColumn)) === 1;
   }
 
-  // Fog of War shows the start, everything already selected or used, and the cards next to the latest selection.
+  // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
   function fogVisible(position: number) {
     if (!fog || position === center) return true;
-    return path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
+    return revealed.has(position) || path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
   }
 
   function mazeSelectionCount(nextPath = path) {
@@ -1315,6 +1329,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     setAttempts([]);
     setAttemptNumber(1);
     setPath([center]);
+    setRevealed(new Set());
     setUsedPositions(new Set());
   }
 
@@ -1384,6 +1399,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>
+        {mazeFullscreen && <div className="maze-fs-stats" aria-label="Selections and attempt">
+          <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
+          <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+        </div>}
         <div
           ref={mazeViewportRef}
           className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""}`}
@@ -1446,6 +1465,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           setAttempts([]);
           setAttemptNumber(1);
           setPath([center]);
+          setRevealed(new Set());
           setUsedPositions(new Set());
         }}>Try again ↻</button>}
         {ended && <button type="button" className="maze-submit" onClick={newMazeGame}>New game, new seed ↻ <kbd className="key-hint">Space</kbd></button>}

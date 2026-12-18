@@ -52,6 +52,45 @@ export function deleteTodo(name: string): Promise<BoardData> {
   });
 }
 
+/** "Name" + "Context" -> "Name (Context)"; a context typed with its own brackets is accepted too. */
+export function composeCardName(name: string, context: string): string {
+  const cleanName = name.trim();
+  const cleanContext = context.trim().replace(/^\(\s*/, "").replace(/\s*\)$/, "").trim();
+  return cleanContext ? `${cleanName} (${cleanContext})` : cleanName;
+}
+
+export function renameCard(name: string, newName: string): Promise<BoardData> {
+  return fetchJson<BoardData>(`board:rename:${name}:${newName}`, `${API}/api/v1/board/rename`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, new_name: newName }),
+  });
+}
+
+let overridesMigration: Promise<boolean> | null = null;
+
+/** Older versions kept renamed cards only in this browser (localStorage); move them into the shared board once. */
+export function migrateCardOverrides(board: BoardData): Promise<boolean> {
+  if (localStorage.getItem("keypix-overrides-migrated") === "1") return Promise.resolve(false);
+  if (overridesMigration) return overridesMigration;
+  overridesMigration = (async () => {
+    let overrides: Record<string, { name?: string; context?: string }> = {};
+    try { overrides = JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}"); } catch {}
+    const present = new Set([...board.grid.flat(), ...board.todos].filter(Boolean));
+    let changed = false;
+    for (const [original, edit] of Object.entries(overrides)) {
+      if (!present.has(original) || !edit?.name) continue;
+      const target = composeCardName(edit.name, edit.context || "");
+      if (!target || target === original) continue;
+      try { await renameCard(original, target); changed = true; } catch { /* a duplicate or missing card is skipped */ }
+    }
+    localStorage.removeItem("keypix-card-overrides");
+    localStorage.setItem("keypix-overrides-migrated", "1");
+    return changed;
+  })().finally(() => { overridesMigration = null; });
+  return overridesMigration;
+}
+
 export function useBoard() {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [revision, setRevision] = useState(0);
@@ -69,7 +108,8 @@ export function useBoard() {
         setBoard(next);
         setRevision(next.revision);
         setLoading(false);
-        migrateLocalTodos(next);
+        void migrateLocalTodos(next);
+        void migrateCardOverrides(next).then((changed) => { if (changed && id === requestId.current) void reload(); });
       }
     } catch (exc) {
       if (id === requestId.current) {
@@ -112,6 +152,13 @@ export function useBoard() {
     return next;
   }
 
+  async function renameCardAndReload(name: string, newName: string) {
+    const next = await renameCard(name, newName);
+    setBoard(next);
+    setRevision(next.revision);
+    return next;
+  }
+
   async function saveLayoutAndReload(grid: string[][], todos: string[], baseRevision: number) {
     const next = await saveLayout(grid, todos, baseRevision);
     setBoard(next);
@@ -127,6 +174,7 @@ export function useBoard() {
     reload,
     addTodo: addTodoAndReload,
     deleteTodo: deleteTodoAndReload,
+    renameCard: renameCardAndReload,
     saveLayout: saveLayoutAndReload,
   };
 }

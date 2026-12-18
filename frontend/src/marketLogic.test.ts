@@ -129,3 +129,30 @@ describe("Market pure logic", () => {
     }
   });
 });
+
+describe("Market balance", () => {
+  const seeds = Array.from({ length: 60 }, (_, index) => `balance-${index}`);
+  const markets = seeds.map((seed) => buildMarket(fullGrid(), seed, defaultMarketConfig));
+  const average = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const best = (rows: number[]) => average(markets.map((market) =>
+    bestAffordableScore({ ...market, rows: rows.map((index) => market.rows[index]) }, defaultMarketConfig.startingCurrency)));
+
+  it("does not make the expensive rows the obvious choice", () => {
+    const all = best([0, 1, 2, 3, 4]);
+    expect(best([3, 4])).toBeLessThan(all - 3);
+    expect(best([0, 1, 2])).toBeLessThan(all - 3);
+  });
+
+  it("every row holds both bargains and overpriced cards", () => {
+    defaultMarketConfig.rows.forEach((_, rowIndex) => {
+      const points = markets.flatMap((market) => market.rows[rowIndex].map((card) => card.points));
+      expect(Math.max(...points) - Math.min(...points)).toBeGreaterThanOrEqual(6);
+    });
+  });
+
+  it("cards are drawn evenly across the tiers of a row, not by how crowded a tier is", () => {
+    const tiers = markets.flatMap((market) => market.rows[2].map((card) => card.tier));
+    const lowEnd = tiers.filter((tier) => tier >= 28).length / tiers.length; // 7 of the 19 tiers in the range
+    expect(lowEnd).toBeGreaterThan(0.2);
+  });
+});

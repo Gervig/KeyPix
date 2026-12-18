@@ -116,7 +116,7 @@ export function buildMarket(
       pool.push(...extras.slice(0, config.cardsPerRow - pool.length));
     }
 
-    const picked = shuffle(pool, rng).slice(0, config.cardsPerRow);
+    const picked = drawEvenlyAcrossTiers(pool, config.cardsPerRow, rng);
     const marketCards = picked.map((candidate) => {
       used.add(`${candidate.row}:${candidate.col}`);
       return {
@@ -135,6 +135,29 @@ export function buildMarket(
   }
 
   return { rows };
+}
+
+/**
+ * Draws `count` cards without repeats so that every tier in the pool is equally likely, whatever its size. The diamond
+ * has far more cards in its middle tiers; a plain random draw would make every row average out near its middle tier
+ * and hide the deals at either end of the row's range.
+ */
+export function drawEvenlyAcrossTiers<T extends { tier: number }>(pool: T[], count: number, rng: () => number): T[] {
+  const remaining = pool.slice();
+  const picked: T[] = [];
+  while (picked.length < count && remaining.length) {
+    const perTier = new Map<number, number>();
+    remaining.forEach((card) => perTier.set(card.tier, (perTier.get(card.tier) || 0) + 1));
+    const weights = remaining.map((card) => 1 / (perTier.get(card.tier) || 1));
+    let roll = rng() * weights.reduce((sum, weight) => sum + weight, 0);
+    let index = 0;
+    while (index < remaining.length - 1 && roll >= weights[index]) {
+      roll -= weights[index];
+      index += 1;
+    }
+    picked.push(remaining.splice(index, 1)[0]);
+  }
+  return picked;
 }
 
 export function remainingBudget(

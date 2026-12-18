@@ -2,8 +2,9 @@ import { Fragment, StrictMode, Suspense, lazy, memo, useEffect, useMemo, useRef,
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
-import { useBoard } from "./boardApi";
-import { diamondRows as buildDiamondRows } from "./boardLayout";
+import { composeCardName, useBoard } from "./boardApi";
+import { diamondRows as buildDiamondRows, tierOf } from "./boardLayout";
+import { assignMazeCards } from "./mazeLogic";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
@@ -27,9 +28,10 @@ const inFlightRequests = new Map<string, Promise<unknown>>();
 
 export type CardOverride = { name: string; context: string };
 
+// Card names and contexts now live in the shared board (see renameCard in boardApi.ts); the old browser-only
+// overrides are moved there once on load, so nothing is read from localStorage any more.
 function readCardOverrides(): Record<string, CardOverride> {
-  try { return JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}"); }
-  catch { return {}; }
+  return {};
 }
 
 function cardName(fullName: string, overrides: Record<string, CardOverride>) {
@@ -162,13 +164,15 @@ function Board() {
       window.alert(error instanceof Error ? error.message : "Could not add TODO");
     }
   }
-  function editCard(original: string, name: string, context: string) {
-    const trimmedName = name.trim() || cardName(original, cardOverrides);
-    const trimmedContext = context.trim();
-    const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
-    const next = { ...cardOverrides, [original]: { name: trimmedName, context: trimmedContext } };
-    setCardOverrides(next);
-    localStorage.setItem("keypix-card-overrides", JSON.stringify(next));
+  async function editCard(original: string, name: string, context: string): Promise<string | void> {
+    const target = composeCardName(name.trim() || cardName(original, cardOverrides), context);
+    if (!target || target === original) return;
+    try {
+      await boardApi.renameCard(original, target);
+      setModalName(target);
+    } catch (error) {
+      return error instanceof Error ? error.message : "Could not rename the card";
+    }
   }
   async function deleteTodo(name: string) {
     if (!window.confirm("Are you sure?")) return;
@@ -422,7 +426,7 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
   availableBoardSlots?: Array<{ row: number; col: number; ref: string; tier: number }>;
   onClose: () => void;
   onChanged: (image: ImageResult) => void;
-  onEdited: (name: string, context: string) => void;
+  onEdited: (name: string, context: string) => Promise<string | void> | void;
   onDeleted: () => void;
   onSendToTodo?: () => void;
   onSendToBoard?: (row: number, col: number) => void;
@@ -735,7 +739,11 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
       setSaveStatus("Card name is required");
       return;
     }
-    onEdited(nextName, nextContext);
+    const renameProblem = await onEdited(nextName, nextContext);
+    if (renameProblem) {
+      setSaveStatus(renameProblem);
+      return;
+    }
     if (!preview) {
       setSaveStatus("Changes saved");
       return;
@@ -1136,41 +1144,17 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!board || !mazeMode) return;
     const random = seededRandom(seed);
     const boardSize = board.grid.length;
-    const sourceIndexes = board.grid.flatMap((row, rowIndex) =>
-      row.map((name, columnIndex) => name ? rowIndex * boardSize + columnIndex : -1)
-    ).filter((sourceIndex) => sourceIndex >= 0).map((sourceIndex) => {
-      const sourceRow = Math.floor(sourceIndex / boardSize);
-      const sourceColumn = sourceIndex % boardSize;
-      const tier = (boardSize - 1) * 2 - (sourceRow + sourceColumn) + 1;
-      return { sourceIndex, score: Math.max(1, 40 - tier), jitter: random() };
-    });
-    const positions = Array.from({ length: size * size }, (_, position) => {
+    const cards = board.grid.flatMap((row, rowIndex) =>
+      row.map((name, columnIndex) => name
+        ? { id: rowIndex * boardSize + columnIndex, points: Math.max(1, 40 - tierOf(rowIndex, columnIndex, boardSize)) }
+        : null)
+    ).filter((card): card is { id: number; points: number } => card !== null);
+    const slots = Array.from({ length: size * size }, (_, position) => {
       const row = Math.floor(position / size);
       const column = position % size;
-      return { position, distance: position === center ? 0 : Math.max(Math.abs(row - 4), Math.abs(column - 4)), jitter: random() };
-    }).filter((item) => item.position !== center);
-
-    if (mazeMode === "balanced") {
-      positions.sort((a, b) => a.distance - b.distance || a.jitter - b.jitter);
-    } else {
-      positions.sort((a, b) => a.jitter - b.jitter);
-    }
-
-    for (let index = sourceIndexes.length - 1; index > 0; index -= 1) {
-      const swap = Math.floor(random() * (index + 1));
-      [sourceIndexes[index], sourceIndexes[swap]] = [sourceIndexes[swap], sourceIndexes[index]];
-    }
-
-    const cardByPosition = new Map<number, number>();
-    positions.forEach((item) => {
-      const candidates = sourceIndexes
-        .filter((source) => !Array.from(cardByPosition.values()).includes(source.sourceIndex))
-        .sort((a, b) => mazeMode === "random"
-          ? a.jitter - b.jitter
-          : Math.abs(a.score - Math.max(1, Math.round(1 + item.distance * 9))) - Math.abs(b.score - Math.max(1, Math.round(1 + item.distance * 9))) || a.jitter - b.jitter);
-      const candidate = candidates[0];
-      if (candidate) cardByPosition.set(item.position, candidate.sourceIndex);
-    });
+      return { position, distance: Math.max(Math.abs(row - 4), Math.abs(column - 4)) };
+    }).filter((slot) => slot.position !== center);
+    const cardByPosition = assignMazeCards(cards, slots, mazeMode, random, gameConfig.mazeRun.ringOverlap);
     setGridIndexes(Array.from({ length: size * size }, (_, position) => position === center ? -1 : cardByPosition.get(position) ?? -1));
     setPath([center]);
     setUsedPositions(new Set());

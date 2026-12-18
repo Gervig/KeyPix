@@ -62,6 +62,11 @@ class BoardTodoRequest(BaseModel):
     name: str
 
 
+class BoardRenameRequest(BaseModel):
+    name: str
+    new_name: str
+
+
 class ImageSelectionRequest(BaseModel):
     query: str
     image_url: str

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { API, useBoard } from "./boardApi";
+import { API, composeCardName, useBoard } from "./boardApi";
 import { applyMove, countFilled, diffMoves, diamondRows, pointsOf, slotRef, tierOf, type BoardLocation, type BoardState } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
@@ -29,7 +29,7 @@ export function EditBoardPage() {
   const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
   const [contextCardName, setContextCardName] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
-  const [overrides, setOverrides] = useState<Record<string, CardOverride>>({});
+  const [overrides] = useState<Record<string, CardOverride>>({});
   const [modalName, setModalName] = useState<string | null>(null);
   const [banner, setBanner] = useState("");
   const [announcement, setAnnouncement] = useState("");
@@ -44,10 +44,6 @@ export function EditBoardPage() {
     setSavedDraftSnapshot(state);
     setBaseRevision(saved.revision);
   }, [saved, draft]);
-
-  useEffect(() => {
-    try { setOverrides(JSON.parse(localStorage.getItem("keypix-card-overrides") || "{}")); } catch {}
-  }, []);
 
   useEffect(() => {
     if (!draft) return;
@@ -329,16 +325,27 @@ export function EditBoardPage() {
     return getCardContext(name);
   }
 
-  function editModalCard(name: string, nextName: string, nextContext: string) {
-    const trimmedName = nextName.trim() || modalCardName(name);
-    const trimmedContext = nextContext.trim();
-    const fullString = trimmedContext ? `${trimmedName} (${trimmedContext})` : trimmedName;
-    const nextOverrides = {
-      ...overrides,
-      [name]: { name: trimmedName, context: trimmedContext },
-    };
-    setOverrides(nextOverrides);
-    localStorage.setItem("keypix-card-overrides", JSON.stringify(nextOverrides));
+  async function editModalCard(name: string, nextName: string, nextContext: string): Promise<string | void> {
+    const target = composeCardName(nextName.trim() || modalCardName(name), nextContext);
+    if (!target || target === name) return;
+    try {
+      const next = await boardApi.renameCard(name, target);
+      // The rename is saved on the server already; mirror it in the draft, its snapshot and the undo history
+      // so unsaved moves are kept and the rename never shows up as a layout change.
+      const swap = (state: BoardState): BoardState => ({
+        grid: state.grid.map((row) => row.map((item) => (item === name ? target : item))),
+        todos: state.todos.map((item) => (item === name ? target : item)),
+      });
+      setDraft((current) => (current ? swap(current) : current));
+      setSavedDraftSnapshot((current) => (current ? swap(current) : current));
+      setUndoStack((stack) => stack.map(swap));
+      setRedoStack((stack) => stack.map(swap));
+      setBaseRevision(next.revision);
+      setImages((current) => ({ ...current, [target]: current[name] ?? null }));
+      setModalName(target);
+    } catch (error) {
+      return error instanceof Error ? error.message : "Could not rename the card";
+    }
   }
 
   function isDeleteAllowed(name: string) {

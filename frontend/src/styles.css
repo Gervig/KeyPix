@@ -356,6 +356,15 @@
 .versus-start button,.versus-end-panel button,.versus-modal-actions button,.versus-save-error button{border:0;border-radius:5px;background:#d6f25d;color:#111;padding:10px 14px;cursor:pointer}
 .versus-status{display:flex;align-items:center;gap:18px;border:1px solid #30352e;border-radius:8px;background:#171917;padding:10px 14px;margin-bottom:16px;font:11px "DM Mono",monospace}
 .versus-status strong{color:#d6f25d;margin-left:auto}
+.versus-timer{position:relative;font-size:20px;color:#d6f25d;padding-bottom:7px;min-width:64px}
+.versus-timer i{position:absolute;left:0;bottom:0;height:3px;border-radius:2px;background:#d6f25d;transition:width .1s linear}
+.versus-timer.low{color:#e36c64}.versus-timer.low i{background:#e36c64}
+.versus-play-area.locked .versus-card{opacity:.35}
+.versus-lockout{position:absolute;inset:0;z-index:30;display:grid;place-content:center;justify-items:center;gap:6px;border-radius:8px;background:#0d0f0dcc;text-align:center;pointer-events:all}
+.versus-lockout strong{font-size:34px;color:#e36c64}.versus-lockout span{font:11px "DM Mono",monospace;color:#969d92}
+.versus-lockout i{display:block;width:160px;height:3px;border-radius:2px;background:#e36c64;transform-origin:left;animation:versus-lockout linear forwards}
+@keyframes versus-lockout{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+.versus-guess-buttons button:disabled{opacity:.4;cursor:not-allowed}
 .versus-hearts{color:#d6f25d;font-size:18px;letter-spacing:3px}
 .versus-play-area{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,1fr);align-items:center;gap:14px;max-width:900px;margin:0 auto}
 .versus-card{position:relative;aspect-ratio:1;border:1px solid #30352e;border-radius:8px;overflow:hidden;background:#20251f}

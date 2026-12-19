@@ -37,6 +37,18 @@ export const gameConfig = {
     highscoresKept: 5, // Maximum number of session high-score entries.
     showSeed: true, // Hide seed UI and seedless high scores when false.
     defaultMode: "balanced", // "balanced" (some equal-tier pairs, no repeats) or "shuffle" (pure random, cards can repeat).
+    timed: {
+      durationMs: 60000, // Length of a timed run. Pairs are completely random (seeded); wrong guesses cost nothing but time.
+      equalPoints: 2, // Points for correctly spotting an equal pair (every other correct guess is 1 point).
+      // Anti button-mashing. Inputs faster than minReactionMs are ignored. The last windowSize valid guesses are kept;
+      // when their average reaction is under fastAverageMs AND accuracy is at or below maxAccuracy, input freezes for
+      // lockoutMs ("Slow down!") and the window starts over. A missed equal pair counts as two misses.
+      minReactionMs: 190,
+      windowSize: 8,
+      fastAverageMs: 400,
+      maxAccuracy: 0.5,
+      lockoutMs: 1800,
+    },
   },
   dice: {
     picks: 3, // How many cards the player chooses per game.

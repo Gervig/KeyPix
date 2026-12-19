@@ -7,6 +7,7 @@ import {
   outcomeOf,
   scoreFor,
   snapshotCards,
+  timedPoints,
   type VersusCard,
 } from "./versusLogic";
 import { pointsOf, tierOf } from "./boardLayout";
@@ -185,5 +186,34 @@ describe("Versus shuffle mode", () => {
   it("keeps balanced mode unchanged by default", () => {
     expect(drawPair(cards, 20, "123456", 0, new Set(), 0.15))
       .toEqual(drawPair(cards, 20, "123456", 0, new Set(), 0.15, "balanced"));
+  });
+});
+
+describe("Versus timed mode", () => {
+  const cards = snapshotCards(gridWithNames());
+
+  it("draws completely random seeded pairs, exactly like shuffle", () => {
+    for (let round = 0; round < 200; round += 1) {
+      expect(drawPair(cards, 20, "31", round, new Set(), 0.15, "timed"))
+        .toEqual(drawPair(cards, 20, "31", round, new Set(), 0.15, "shuffle"));
+    }
+  });
+
+  it("scores 1 per correct guess and the configured bonus for a correct equal", () => {
+    const equalPoints = gameConfig.versus.timed.equalPoints;
+    expect(equalPoints).toBe(2);
+    expect(timedPoints(true, "left", equalPoints)).toBe(1);
+    expect(timedPoints(true, "right", equalPoints)).toBe(1);
+    expect(timedPoints(true, "equal", equalPoints)).toBe(2);
+    expect(timedPoints(false, "equal", equalPoints)).toBe(0);
+  });
+
+  it("equal pairs are rare", () => {
+    let equal = 0;
+    for (let round = 0; round < 6000; round += 1) {
+      const [a, b] = drawPair(cards, 20, "5", round, new Set(), 0.15, "timed")!;
+      if (pointsOf(a.row, a.col, 20) === pointsOf(b.row, b.col, 20)) equal += 1;
+    }
+    expect(equal / 6000).toBeLessThan(0.06);
   });
 });

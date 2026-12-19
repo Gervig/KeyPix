@@ -4,6 +4,7 @@ import { applyMove, diffMoves, pointsOf, slotRef, tierOf, type BoardState } from
 import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
 import { ImageModal } from "./main";
+import { isSubHuman, pushSample, sampleFor, shouldLockOut, type MashSample } from "./mashGuard";
 import { useSpaceKey } from "./useSpaceKey";
 import {
   drawPair,
@@ -13,6 +14,7 @@ import {
   outcomeOf,
   scoreFor,
   snapshotCards,
+  timedPoints,
   type Guess,
   type Outcome,
   type VersusCard,
@@ -77,11 +79,20 @@ function readHighscores(): Highscore[] {
     return Array.isArray(parsed)
       ? parsed
         .filter((entry) => entry && typeof entry.seed === "string" && Number.isFinite(entry.score))
-        .map((entry) => ({ ...entry, mode: entry.mode === "shuffle" ? "shuffle" : "balanced" }))
+        .map((entry) => ({ ...entry, mode: entry.mode === "shuffle" || entry.mode === "timed" ? entry.mode : "balanced" }))
       : [];
   } catch {
     return [];
   }
+}
+
+function modeLabel(mode: VersusMode) {
+  return mode === "shuffle" ? "Shuffle" : mode === "timed" ? "Timed" : "Balanced";
+}
+
+function formatTime(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 function symbolOf(outcome: Guess | Outcome) {
@@ -355,7 +366,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [started, setStarted] = useState(false);
   const [ended, setEnded] = useState(false);
-  const [endReason, setEndReason] = useState<"lives" | "cleared">("lives");
+  const [endReason, setEndReason] = useState<"lives" | "cleared" | "time">("lives");
   const [flash, setFlash] = useState<"correct" | "wrong" | null>(null);
   const [highscores, setHighscores] = useState<Highscore[]>(readHighscores);
   const [swapEntry, setSwapEntry] = useState<HistoryEntry | null>(null);
@@ -364,6 +375,17 @@ export function Versus({ onBack }: { onBack: () => void }) {
   const [swapError, setSwapError] = useState("");
   const [swapSaving, setSwapSaving] = useState(false);
   const config = gameConfig.versus;
+  const timedConfig = config.timed;
+  const [remainingMs, setRemainingMs] = useState<number>(timedConfig.durationMs);
+  const [locked, setLocked] = useState(false); // anti-mash lockout ("Slow down!")
+  const endsAtRef = useRef(0);
+  const shownAtRef = useRef(0); // when the current pair appeared, for reaction times
+  const lockedRef = useRef(false);
+  const lockTimerRef = useRef<number | undefined>(undefined);
+  const mashWindowRef = useRef<MashSample[]>([]);
+  const scoreRef = useRef(0);
+  scoreRef.current = score;
+  const timedRunning = mode === "timed" && started && !ended;
 
   useEffect(() => {
     if (!board) return;
@@ -400,6 +422,45 @@ export function Versus({ onBack }: { onBack: () => void }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  useEffect(() => {
+    if (!timedRunning) return;
+    const id = window.setInterval(() => {
+      const left = Math.max(0, endsAtRef.current - performance.now());
+      setRemainingMs(left);
+      if (left <= 0) {
+        window.clearInterval(id);
+        finishRun("time", scoreRef.current);
+      }
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [timedRunning, activeSeed]);
+
+  useEffect(() => () => window.clearTimeout(lockTimerRef.current), []);
+
+  function showPair(pair: [VersusCard, VersusCard] | null) {
+    setCurrent(pair);
+    shownAtRef.current = performance.now();
+  }
+
+  function clearLockout() {
+    window.clearTimeout(lockTimerRef.current);
+    lockedRef.current = false;
+    setLocked(false);
+    mashWindowRef.current = [];
+  }
+
+  function startLockout() {
+    lockedRef.current = true;
+    setLocked(true);
+    mashWindowRef.current = []; // clean slate afterwards, so one lockout never chains into the next
+    window.clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => {
+      lockedRef.current = false;
+      setLocked(false);
+      shownAtRef.current = performance.now(); // reaction time counts from the moment input is allowed again
+    }, timedConfig.lockoutMs);
+  }
 
   // Space: once the run is over, start a new run (new seed, same mode).
   useSpaceKey(
@@ -443,6 +504,9 @@ export function Versus({ onBack }: { onBack: () => void }) {
       config.equalPairChance,
       runMode,
     );
+    clearLockout();
+    endsAtRef.current = performance.now() + timedConfig.durationMs;
+    setRemainingMs(timedConfig.durationMs);
     setSeedField(seed);
     setActiveSeed(seed);
     setSnapshot(runSnapshot);
@@ -460,7 +524,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       setEndReason("cleared");
       recordHighscore(0);
     } else {
-      setCurrent(pair);
+      showPair(pair);
     }
   }
 
@@ -484,7 +548,8 @@ export function Versus({ onBack }: { onBack: () => void }) {
     });
   }
 
-  function finishRun(reason: "lives" | "cleared", finalScore: number) {
+  function finishRun(reason: "lives" | "cleared" | "time", finalScore: number) {
+    clearLockout();
     setEnded(true);
     setEndReason(reason);
     setCurrent(null);
@@ -493,6 +558,13 @@ export function Versus({ onBack }: { onBack: () => void }) {
 
   function submitGuess(guess: Guess) {
     if (!started || ended || !board || !current) return;
+    const timed = mode === "timed";
+    let reaction = 0;
+    if (timed) {
+      if (lockedRef.current) return;
+      reaction = performance.now() - shownAtRef.current;
+      if (isSubHuman(reaction, timedConfig)) return; // faster than a human can react: not a guess at all
+    }
     const [left, right] = current;
     const leftLive = findCard(board.grid, left.name);
     const rightLive = findCard(board.grid, right.name);
@@ -500,8 +572,8 @@ export function Versus({ onBack }: { onBack: () => void }) {
       ? outcomeOf(leftLive, rightLive, board.grid.length)
       : "equal";
     const correct = isCorrect(guess, outcome);
-    const livesAfter = lives - (correct ? 0 : 1);
-    const points = scoreFor(config.scoreMode, correct, livesAfter);
+    const livesAfter = timed ? lives : lives - (correct ? 0 : 1);
+    const points = timed ? timedPoints(correct, outcome, timedConfig.equalPoints) : scoreFor(config.scoreMode, correct, livesAfter);
     const nextLives = Math.max(0, livesAfter);
     const nextScore = score + points;
     const nextHistory: HistoryEntry = {
@@ -520,9 +592,14 @@ export function Versus({ onBack }: { onBack: () => void }) {
     playGuessSound(correct);
     window.setTimeout(() => setFlash(null), 650);
 
-    if (nextLives === 0) {
+    if (!timed && nextLives === 0) {
       finishRun("lives", nextScore);
       return;
+    }
+    if (timed) {
+      const window = pushSample(mashWindowRef.current, sampleFor(reaction, correct, outcome === "equal"), timedConfig);
+      if (shouldLockOut(window, timedConfig)) startLockout();
+      else mashWindowRef.current = window;
     }
 
     const nextUsed = new Set(used);
@@ -533,7 +610,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
     setUsed(nextUsed);
     setRound(nextRound);
     if (!pair) finishRun("cleared", nextScore);
-    else setCurrent(pair);
+    else showPair(pair);
   }
 
   function liveActual(entry: HistoryEntry): Outcome {
@@ -636,20 +713,34 @@ export function Versus({ onBack }: { onBack: () => void }) {
           <span>Shuffle</span><h2>Pure random</h2>
           <p>Any two cards, completely random. Cards can come back, so you can keep playing to sort the board.</p>
         </button>
+        <button type="button" className="mode-card" disabled={!board} onClick={() => startRun(undefined, "timed")}>
+          <span>Timed</span><h2>Beat the clock</h2>
+          <p>{timedConfig.durationMs / 1000} seconds of random pairs. 1 point per correct guess, {timedConfig.equalPoints} for spotting an equal pair. Mashing the buttons locks you out.</p>
+        </button>
       </div>
     </section> : <>
       <div className="versus-status">
-        <span className="versus-hearts" aria-label={`${lives} lives`}>{hearts}</span>
+        {mode === "timed"
+          ? <span className={`versus-timer ${remainingMs <= 10000 ? "low" : ""}`} aria-label="Time left">
+              {formatTime(remainingMs)}
+              <i style={{ width: `${Math.max(0, Math.min(100, (remainingMs / timedConfig.durationMs) * 100))}%` }} />
+            </span>
+          : <span className="versus-hearts" aria-label={`${lives} lives`}>{hearts}</span>}
         <strong>Score {score}</strong>
-        <span>{mode === "shuffle" ? "Shuffle" : "Balanced"}</span>
+        <span>{modeLabel(mode)}</span>
         {config.showSeed && <span>Seed {activeSeed}</span>}
       </div>
 
-      {!ended && current && <div className="versus-play-area">
+      {!ended && current && <div className={`versus-play-area ${locked ? "locked" : ""}`}>
+        {locked && <div className="versus-lockout" role="alert">
+          <strong>Slow down!</strong>
+          <span>Inputs are paused for a moment.</span>
+          <i style={{ animationDuration: `${timedConfig.lockoutMs}ms` }} />
+        </div>}
         {flash && <div className={`versus-result-pop ${flash}`} role="status" aria-live="polite">
           {flash === "correct" ? "Correct" : "Wrong"}
         </div>}
-        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[0].name).name}`} onClick={() => setModalCard(current[0].name)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[0].name); } }}>
+        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[0].name).name}`} onClick={() => { if (!timedRunning) setModalCard(current[0].name); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[0].name); } }}>
           {(() => {
             const text = cardText(current[0].name);
             const source = assetUrl(images[current[0].name]?.thumbnail_url || images[current[0].name]?.image_url);
@@ -660,11 +751,11 @@ export function Versus({ onBack }: { onBack: () => void }) {
           })()}
         </article>
         <div className={`versus-guess-buttons ${flash ? `flash-${flash}` : ""}`}>
-          <button type="button" aria-label="Left card is higher" title="← or A" onClick={() => submitGuess("left")}>&gt;</button>
-          <button type="button" aria-label="Same tier" title="↑ ↓ or W S" onClick={() => submitGuess("equal")}>=</button>
-          <button type="button" aria-label="Right card is higher" title="→ or D" onClick={() => submitGuess("right")}>&lt;</button>
+          <button type="button" aria-label="Left card is higher" title="← or A" disabled={locked} onClick={() => submitGuess("left")}>&gt;</button>
+          <button type="button" aria-label="Same tier" title="↑ ↓ or W S" disabled={locked} onClick={() => submitGuess("equal")}>=</button>
+          <button type="button" aria-label="Right card is higher" title="→ or D" disabled={locked} onClick={() => submitGuess("right")}>&lt;</button>
         </div>
-        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[1].name).name}`} onClick={() => setModalCard(current[1].name)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[1].name); } }}>
+        <article className="versus-card clickable" role="button" tabIndex={0} aria-label={`Open image options for ${cardText(current[1].name).name}`} onClick={() => { if (!timedRunning) setModalCard(current[1].name); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); setModalCard(current[1].name); } }}>
           {(() => {
             const text = cardText(current[1].name);
             const source = assetUrl(images[current[1].name]?.thumbnail_url || images[current[1].name]?.image_url);
@@ -677,7 +768,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
       </div>}
 
       {ended && <div className="game-end-panel versus-end-panel">
-        <p className="eyebrow">{endReason === "cleared" ? "BOARD CLEARED" : "GAME OVER"}</p>
+        <p className="eyebrow">{endReason === "cleared" ? "BOARD CLEARED" : endReason === "time" ? "TIME'S UP" : "GAME OVER"}</p>
         <strong>{score}</strong><span>final score</span>
         {config.showSeed && <p>Seed {activeSeed}</p>}
         <div>
@@ -699,7 +790,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
               const rightText = cardText(entry.right);
               const leftSource = assetUrl(images[entry.left]?.thumbnail_url || images[entry.left]?.image_url);
               const rightSource = assetUrl(images[entry.right]?.thumbnail_url || images[entry.right]?.image_url);
-              const editType = historyEditType(entry);
+              const editType = timedRunning ? null : historyEditType(entry);
               const leftExists = Boolean(liveLocation(entry.left));
               const rightExists = Boolean(liveLocation(entry.right));
               return <article className={`versus-history-row ${entry.correct ? "correct" : "wrong"}`} key={entry.id}>
@@ -720,7 +811,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
                 <span className="versus-history-result" aria-label={entry.correct ? "Correct" : "Wrong"}>
                   {entry.correct ? "✓" : "✗"}{entry.edited && <em>fixed</em>}
                 </span>
-                {!entry.correct && (!leftExists || !rightExists)
+                {!entry.correct && !timedRunning && (!leftExists || !rightExists)
                   ? <small>Card no longer on board</small>
                   : !entry.correct && editType === "swap"
                     ? <button type="button" onClick={() => { setSwapEntry(entry); setSwapError(""); }}>Swap</button>
@@ -736,7 +827,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
           ? <p className="empty-result">No scores yet.</p>
           : highscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.mode}:${highscore.seed}`}>
               <span>#{index + 1}</span>
-              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`} <small className="versus-score-mode">{highscore.mode === "shuffle" ? "Shuffle" : "Balanced"}</small></strong>
+              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`} <small className="versus-score-mode">{modeLabel(highscore.mode)}</small></strong>
               <b>{highscore.score}</b>
             </div>)}
         <small>Scores are comparable only while the board is unchanged.</small>

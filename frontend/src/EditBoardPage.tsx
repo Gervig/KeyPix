@@ -501,6 +501,7 @@ export function EditBoardPage() {
       name,
       ref: slotRef(rowIndex, colIndex),
       tier: tierOf(rowIndex, colIndex, size),
+      hue: tierHue(tierOf(rowIndex, colIndex, size), size),
     })).filter((slot) => !slot.name))
       .sort((a, b) => a.tier - b.tier)
     : [];

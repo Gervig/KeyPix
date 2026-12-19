@@ -1018,13 +1018,16 @@ function cardContext(name: string) {
 }
 
 type MazeAttempt = { id: number; positions: number[]; score: number };
-type MazeHighscore = { seed: string; score: number };
+type MazeHighscore = { seed: string; score: number; fog?: boolean };
 type MazeMode = "balanced" | "random";
 
 function MazeRun({ onBack }: { onBack: () => void }) {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
   const [mazeMode, setMazeMode] = useState<MazeMode | null>(null);
+  const [fog, setFog] = useState(false); // Fog of War: only the cards next to your head are visible and you cannot step back.
+  const [fogPicking, setFogPicking] = useState(false);
+  const [revealed, setRevealed] = useState<Set<number>>(new Set()); // cards the player has seen in the fog; they stay revealed
   const [seed, setSeed] = useState(() => String(Math.floor(100000 + Math.random() * 900000)));
   const [gridIndexes, setGridIndexes] = useState<number[]>([]);
   const [path, setPath] = useState<number[]>([40]);
@@ -1157,11 +1160,24 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     const cardByPosition = assignMazeCards(cards, slots, mazeMode, random, gameConfig.mazeRun.ringOverlap);
     setGridIndexes(Array.from({ length: size * size }, (_, position) => position === center ? -1 : cardByPosition.get(position) ?? -1));
     setPath([center]);
+    setRevealed(new Set());
     setUsedPositions(new Set());
     setAttempts([]);
     setAttemptNumber(1);
     setEnded(false);
   }, [board, seed, mazeMode]);
+
+  useEffect(() => {
+    if (!fog) return;
+    const head = path[path.length - 1];
+    setRevealed((current) => {
+      const next = new Set(current);
+      for (let position = 0; position < size * size; position += 1) {
+        if (position === head || positionIsAdjacent(head, position)) next.add(position);
+      }
+      return next;
+    });
+  }, [path, fog]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1199,6 +1215,12 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     const toRow = Math.floor(to / size);
     const toColumn = to % size;
     return Math.max(Math.abs(fromRow - toRow), Math.abs(fromColumn - toColumn)) === 1;
+  }
+
+  // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
+  function fogVisible(position: number) {
+    if (!fog || position === center) return true;
+    return revealed.has(position) || path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
   }
 
   function mazeSelectionCount(nextPath = path) {
@@ -1248,6 +1270,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   function selectMazeCard(position: number) {
     if (ended || usedPositions.has(position)) return;
+    if (fog && (position === center || path.includes(position))) return; // no stepping back in the fog
     if (position === center) {
       setPath((currentPath) => currentPath.length > 1 ? currentPath.slice(0, -1) : currentPath);
       return;
@@ -1278,7 +1301,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   }
 
   function submitMazeAttempt() {
-    if (mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt || attempts.length >= gameConfig.mazeRun.attemptsPerSeed) return;
+    if (!mazeCanSubmit) return;
     const cardPositions = path.slice(1);
     const score = cardPositions.reduce((sum, position) => sum + mazeCardScore(position), 0);
     const attempt: MazeAttempt = { id: ++attemptId.current, positions: cardPositions, score };
@@ -1293,7 +1316,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (attemptNumber >= gameConfig.mazeRun.attemptsPerSeed) {
       setEnded(true);
       const totalScore = nextAttempts.reduce((sum, attempt) => sum + attempt.score, 0);
-      setMazeHighscores((current) => [...current, { seed, score: totalScore }].sort((a, b) => b.score - a.score).slice(0, 5));
+      setMazeHighscores((current) => [...current, { seed, score: totalScore, fog }].sort((a, b) => b.score - a.score).slice(0, 5));
     }
     else setAttemptNumber((current) => current + 1);
   }
@@ -1306,11 +1329,17 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     setAttempts([]);
     setAttemptNumber(1);
     setPath([center]);
+    setRevealed(new Set());
     setUsedPositions(new Set());
   }
 
   // Space: submit the current attempt while playing, start a new game (new seed) once finished.
-  const mazeCanSubmit = mazeSelectionCount() === gameConfig.mazeRun.movesPerAttempt && attempts.length < gameConfig.mazeRun.attemptsPerSeed;
+  // In the fog there is no undo, so a dead end (no legal card left to step on) may be submitted as it is.
+  const fogDeadEnd = fog && !ended && board !== null && !Array.from({ length: size * size }, (_, position) => position).some((position) =>
+    position !== center && !usedPositions.has(position) && !path.includes(position)
+    && positionIsAdjacent(path[path.length - 1], position)
+    && mazeSelectionCount([...path, position]) <= gameConfig.mazeRun.movesPerAttempt);
+  const mazeCanSubmit = (mazeSelectionCount() === gameConfig.mazeRun.movesPerAttempt || fogDeadEnd) && attempts.length < gameConfig.mazeRun.attemptsPerSeed;
   useSpaceKey(
     !board || !mazeMode ? null : ended ? newMazeGame : mazeCanSubmit ? submitMazeAttempt : () => undefined,
     { phase: ended ? "end" : "run", armDelayMs: ended ? 600 : 0 },
@@ -1318,13 +1347,24 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   if (!board) return <section className="maze-page"><p>Loading maze...</p></section>;
 
+  if (!mazeMode && fogPicking) return <section className="maze-page">
+    <button type="button" className="back-button" onClick={() => setFogPicking(false)}>← Modes</button>
+    <p className="eyebrow">MAZE RUN · FOG OF WAR</p>
+    <h1>Choose <em>the placement.</em></h1>
+    <div className="mode-grid">
+      <button type="button" className="mode-card" onClick={() => { setFog(true); setMazeMode("balanced"); }}><span>Tiered</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the start, hidden in the fog.</p></button>
+      <button type="button" className="mode-card" onClick={() => { setFog(true); setMazeMode("random"); }}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board, hidden in the fog.</p></button>
+    </div>
+  </section>;
+
   if (!mazeMode) return <section className="maze-page">
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <p className="eyebrow">MAZE RUN</p>
     <h1>Choose <em>a mode.</em></h1>
-    <div className="mode-grid">
-      <button type="button" className="mode-card" onClick={() => setMazeMode("balanced")}><span>Balanced</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the center start.</p></button>
-      <button type="button" className="mode-card" onClick={() => setMazeMode("random")}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board.</p></button>
+    <div className="mode-grid maze-mode-grid">
+      <button type="button" className="mode-card" onClick={() => { setFog(false); setMazeMode("balanced"); }}><span>Balanced</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the center start.</p></button>
+      <button type="button" className="mode-card" onClick={() => { setFog(false); setMazeMode("random"); }}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board.</p></button>
+      <button type="button" className="mode-card" onClick={() => setFogPicking(true)}><span>Fog of War</span><h2>Blind run</h2><p>You only see the cards next to your last pick, and you cannot step back. Choose random or tiered placement next.</p></button>
     </div>
   </section>;
 
@@ -1332,7 +1372,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     {mazeComboEffect && <div key={mazeComboEffect.key} className={`combo-effect combo-effect-${Math.min(mazeComboEffect.count, 6)}`}>COMBO x{mazeComboEffect.count}</div>}
     <div className="maze-heading">
-      <div><p className="eyebrow">MAZE RUN</p><h1>Choose <em>your path.</em></h1></div>
+      <div><p className="eyebrow">MAZE RUN{fog ? " · FOG OF WAR" : ""}</p><h1>Choose <em>your path.</em></h1></div>
       <div className="maze-attempt-count"><span>Attempt {attemptNumber} / {gameConfig.mazeRun.attemptsPerSeed}</span><strong>{attempts.reduce((sum, attempt) => sum + attempt.score, 0)} pts</strong></div>
     </div>
     <div className="maze-layout">
@@ -1349,7 +1389,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             <button
               type="button"
               className="maze-fullscreen-submit"
-              disabled={mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt}
+              disabled={!mazeCanSubmit}
               onClick={submitMazeAttempt}
               aria-label="Submit attempt"
               title="Submit attempt"
@@ -1359,6 +1399,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>
+        {mazeFullscreen && <div className="maze-fs-stats" aria-label="Selections and attempt">
+          <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
+          <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+        </div>}
         <div
           ref={mazeViewportRef}
           className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""}`}
@@ -1390,24 +1434,30 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             const canMove = position === center
               || (existingPathCard && !isUsed)
               || (!isUsed && positionIsAdjacent(path[path.length - 1], position) && mazeSelectionCount(nextPath) <= gameConfig.mazeRun.movesPerAttempt);
+            const hidden = !fogVisible(position);
+            const disabled = fog
+              ? position === center || existingPathCard || isUsed || !canMove
+              : position !== center && (!canMove || isUsed);
             return <button
               type="button"
               key={position}
-              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""}`}
-              disabled={position !== center && (!canMove || isUsed)}
+              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""} ${hidden ? "fogged" : ""} ${fog && !disabled ? "fog-reachable" : ""}`}
+              disabled={disabled}
+              aria-label={hidden ? "Hidden card" : undefined}
               onClick={() => selectMazeCard(position)}
             >
-              {position === center
+              {hidden ? null : position === center
                 ? <span className="maze-start">START</span>
                 : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
-              {position !== center && name && <span className="maze-card-name">{name}</span>}
+              {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
             </button>;
           })}
         </div>
       </div>
       <aside className="maze-side">
         <div className="maze-progress"><span>Selections</span><strong>{mazeSelectionCount()} / {gameConfig.mazeRun.movesPerAttempt}</strong></div>
-        <button type="button" className="maze-submit" disabled={mazeSelectionCount() !== gameConfig.mazeRun.movesPerAttempt} onClick={submitMazeAttempt}>
+        {fog && <p className="maze-fog-note">{fogDeadEnd ? "Dead end - submit what you have." : "Fog of War: you only see the cards next to your last pick, and you cannot step back."}</p>}
+        <button type="button" className="maze-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt}>
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
         {ended && <button type="button" className="maze-submit" onClick={() => {
@@ -1415,6 +1465,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           setAttempts([]);
           setAttemptNumber(1);
           setPath([center]);
+          setRevealed(new Set());
           setUsedPositions(new Set());
         }}>Try again ↻</button>}
         {ended && <button type="button" className="maze-submit" onClick={newMazeGame}>New game, new seed ↻ <kbd className="key-hint">Space</kbd></button>}
@@ -1438,7 +1489,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeHighscores.length === 0
           ? <p className="empty-result">No scores yet.</p>
           : mazeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.seed}-${highscore.score}`}>
-              <span>#{index + 1}</span><strong>{highscore.seed}</strong><b>{highscore.score}</b>
+              <span>#{index + 1}</span><strong>{highscore.seed}{highscore.fog ? " · fog" : ""}</strong><b>{highscore.score}</b>
             </div>)}
       </aside>
     </div>

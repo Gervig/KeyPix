@@ -5,9 +5,13 @@ type Props = {
   minZoom?: number;
   maxZoom?: number;
   className?: string;
+  /** Size the scrollable area to the content (instead of the fixed 960x880 box). */
+  autoSize?: boolean;
 };
 
-export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "" }: Props) {
+export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "", autoSize = false }: Props) {
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [contentSize, setContentSize] = useState({ w: 960, h: 880 });
   const [zoom, setZoom] = useState(1);
   const [panning, setPanning] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -31,6 +35,16 @@ export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, classNam
       viewport.scrollTop = contentY * clamped - localY + 24;
     });
   }
+
+  useEffect(() => {
+    const inner = innerRef.current;
+    if (!autoSize || !inner || typeof ResizeObserver === "undefined") return;
+    const measure = () => setContentSize({ w: inner.offsetWidth, h: inner.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [autoSize]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -87,8 +101,8 @@ export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, classNam
         onMouseLeave={stopPan}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <div className="zoom-pan-scale" style={{ width: 960 * zoom, height: 880 * zoom }}>
-          <div className="zoom-pan-scale-inner" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>{children}</div>
+        <div className="zoom-pan-scale" style={autoSize ? { width: contentSize.w * zoom + 48, height: contentSize.h * zoom + 48 } : { width: 960 * zoom, height: 880 * zoom }}>
+          <div ref={innerRef} className="zoom-pan-scale-inner" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>{children}</div>
         </div>
       </div>
     </div>

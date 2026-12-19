@@ -34,6 +34,14 @@ export function EditBoardPage() {
   const [banner, setBanner] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [highlight, setHighlight] = useState("");
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  // Page content is max 1400px wide with 38px side padding; leave room for the viewport frame/padding.
+  const stageWidth = Math.max(480, Math.min(viewportWidth, 1400) - 76 - 52);
   const [layout, setLayoutState] = useState<BoardLayoutMode>(readBoardLayout);
   function setLayout(next: BoardLayoutMode) {
     setLayoutState(next);
@@ -410,8 +418,8 @@ export function EditBoardPage() {
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
-          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport">
-            <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`}>
+          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport" autoSize>
+            <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`} style={{ width: layout === "square" ? stageWidth : Math.min(stageWidth, 960) }}>
               <div className={layout === "square" ? "diamond-grid edit-square-grid" : "diamond-grid"} style={layout === "square" ? { gridTemplateColumns: `repeat(${size}, 1fr)` } : undefined}>
                 {rows.map((row, rowIndex) => (
                   <div className={layout === "square" ? "square-row" : "diamond-row"} key={rowIndex}>

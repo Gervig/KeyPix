@@ -1,4 +1,4 @@
-import { StagedChanges } from "./StagedChanges";
+import { StagedChanges } from "./StagedChangesList";
 import { reconcileCards, renameInOps, replayWithout, type StagedOp } from "./stagedChanges";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";

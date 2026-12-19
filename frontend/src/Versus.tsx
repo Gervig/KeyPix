@@ -386,6 +386,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
   const scoreRef = useRef(0);
   scoreRef.current = score;
   const timedRunning = mode === "timed" && started && !ended;
+  const modeHighscores = highscores.filter((entry) => entry.mode === mode);
 
   useEffect(() => {
     if (!board) return;
@@ -540,9 +541,11 @@ export function Versus({ onBack }: { onBack: () => void }) {
       const bySeed = new Map(current.map((item) => [entryKey(item), item]));
       const previous = bySeed.get(entryKey(entry));
       if (!previous || finalScore > previous.score) bySeed.set(entryKey(entry), entry);
-      const next = [...bySeed.values()]
+      // Modes are not comparable, so each one keeps its own top list.
+      const next = (["balanced", "shuffle", "timed"] as VersusMode[]).flatMap((scoreMode) => [...bySeed.values()]
+        .filter((item) => item.mode === scoreMode)
         .sort((left, right) => right.score - left.score)
-        .slice(0, config.highscoresKept);
+        .slice(0, config.highscoresKept));
       try { sessionStorage.setItem(HIGHSCORE_KEY, JSON.stringify(next)); } catch {}
       return next;
     });
@@ -721,7 +724,7 @@ export function Versus({ onBack }: { onBack: () => void }) {
     </section> : <>
       <div className="versus-status">
         {mode === "timed"
-          ? <span className={`versus-timer ${remainingMs <= 10000 ? "low" : ""}`} aria-label="Time left">
+          ? <span className={`versus-timer ${remainingMs <= timedConfig.lowTimeMs ? "low" : ""}`} aria-label="Time left">
               {formatTime(remainingMs)}
               <i style={{ width: `${Math.max(0, Math.min(100, (remainingMs / timedConfig.durationMs) * 100))}%` }} />
             </span>
@@ -822,12 +825,12 @@ export function Versus({ onBack }: { onBack: () => void }) {
             })}
       </section>
       <aside className="versus-highscores maze-highscores">
-        <p className="eyebrow">SESSION HIGHSCORES</p>
-        {highscores.length === 0
+        <p className="eyebrow">SESSION HIGHSCORES · {modeLabel(mode).toUpperCase()}</p>
+        {modeHighscores.length === 0
           ? <p className="empty-result">No scores yet.</p>
-          : highscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.mode}:${highscore.seed}`}>
+          : modeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.mode}:${highscore.seed}`}>
               <span>#{index + 1}</span>
-              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`} <small className="versus-score-mode">{modeLabel(highscore.mode)}</small></strong>
+              <strong>{config.showSeed ? highscore.seed : `Run ${index + 1}`}</strong>
               <b>{highscore.score}</b>
             </div>)}
         <small>Scores are comparable only while the board is unchanged.</small>

@@ -1,3 +1,5 @@
+import { StagedChanges } from "./StagedChanges";
+import { reconcileCards, renameInOps, replayWithout, type StagedOp } from "./stagedChanges";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";
 import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
@@ -12,6 +14,21 @@ function tierHue(tier: number, size: number) {
 }
 
 type Held = { name: string; from: BoardLocation };
+type Snap = { state: BoardState; ops: StagedOp[] };
+
+/** Small, semi-transparent copy of the card that follows the pointer while dragging. */
+function DragGhost({ name, imageUrl, pointerRef, ghostRef }: { name: string; imageUrl: string; pointerRef: React.MutableRefObject<{ x: number; y: number }>; ghostRef: React.MutableRefObject<HTMLDivElement | null> }) {
+  return (
+    <div
+      ref={(node) => { ghostRef.current = node; }}
+      className="drag-ghost"
+      style={{ transform: `translate(${pointerRef.current.x + 14}px, ${pointerRef.current.y + 14}px)` }}
+    >
+      {imageUrl ? <img src={imageUrl} alt="" draggable={false} /> : <span className="drag-ghost-blank" />}
+      <span>{name}</span>
+    </div>
+  );
+}
 
 type BoardSlotProps = {
   name: string;
@@ -62,8 +79,10 @@ export function EditBoardPage() {
   const [draft, setDraft] = useState<BoardState | null>(null);
   const [baseRevision, setBaseRevision] = useState(0);
   const [savedDraftSnapshot, setSavedDraftSnapshot] = useState<BoardState | null>(null);
-  const [undoStack, setUndoStack] = useState<BoardState[]>([]);
-  const [redoStack, setRedoStack] = useState<BoardState[]>([]);
+  const [undoStack, setUndoStack] = useState<Snap[]>([]);
+  const [redoStack, setRedoStack] = useState<Snap[]>([]);
+  const [ops, setOps] = useState<StagedOp[]>([]);
+  const nextOpId = useRef(1);
   const [held, setHeld] = useState<Held | null>(null);
   const [dragging, setDragging] = useState<Held | null>(null);
   const [search, setSearch] = useState("");
@@ -97,6 +116,7 @@ export function EditBoardPage() {
     try { window.localStorage.setItem(BOARD_LAYOUT_KEY, next); } catch { /* ignore */ }
   }
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  const pointerRef = useRef({ x: -1000, y: -1000 });
   const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -148,28 +168,43 @@ export function EditBoardPage() {
     return () => window.removeEventListener("keydown", keydown);
   });
 
-  function commit(next: BoardState, message: string) {
+  function commit(next: BoardState, message: string, op: Omit<StagedOp, "id">) {
     if (!draft) return;
-    setUndoStack((stack) => [...stack, draft]);
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
     setRedoStack([]);
     setDraft(next);
+    setOps((current) => [...current, { ...op, id: nextOpId.current++ }]);
     setAnnouncement(message);
   }
 
   function undo() {
     if (!draft || undoStack.length === 0) return;
     const previous = undoStack[undoStack.length - 1];
-    setRedoStack((stack) => [draft, ...stack]);
+    setRedoStack((stack) => [{ state: draft, ops }, ...stack]);
     setUndoStack((stack) => stack.slice(0, -1));
-    setDraft(previous);
+    setDraft(previous.state);
+    setOps(previous.ops);
   }
 
   function redo() {
     if (!draft || redoStack.length === 0) return;
     const next = redoStack[0];
-    setUndoStack((stack) => [...stack, draft]);
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
     setRedoStack((stack) => stack.slice(1));
-    setDraft(next);
+    setDraft(next.state);
+    setOps(next.ops);
+  }
+
+  /** Reverts one staged change; later changes that depended on it (e.g. moved the same card again) go with it. */
+  function revertOp(id: number) {
+    if (!draft || !savedDraftSnapshot) return;
+    const { state, kept, dropped } = replayWithout(savedDraftSnapshot, ops, id);
+    if (dropped.length && !window.confirm(`${dropped.length} later change${dropped.length === 1 ? " depends" : "s depend"} on this one and will be reverted too. Continue?`)) return;
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
+    setRedoStack([]);
+    setDraft(reconcileCards(state, draft));
+    setOps(kept);
+    setAnnouncement("Change reverted");
   }
 
   function placeAt(from: BoardLocation, row: number, col: number) {
@@ -179,7 +214,12 @@ export function EditBoardPage() {
     if (!card) return;
     const next = applyMove(draft, from, { type: "board", row, col });
     if (JSON.stringify(next) === JSON.stringify(draft)) return;
-    commit(next, occupied ? `${card} swapped with ${occupied} at ${slotRef(row, col)}` : `${card} moved to ${slotRef(row, col)}`);
+    commit(next, occupied ? `${card} swapped with ${occupied} at ${slotRef(row, col)}` : `${card} moved to ${slotRef(row, col)}`, {
+      card,
+      from: from.type === "board" ? { row: from.row, col: from.col } : null,
+      to: { row, col },
+      occupant: occupied,
+    });
     setHeld(null);
     setHighlight(`${row}:${col}`);
     window.setTimeout(() => setHighlight(""), 600);
@@ -194,7 +234,7 @@ export function EditBoardPage() {
     const card = from.type === "board" ? draft.grid[from.row][from.col] : from.name;
     if (!card) return;
     const next = applyMove(draft, from, { type: "todo" });
-    commit(next, `${card} moved to TODO`);
+    commit(next, `${card} moved to TODO`, { card, from: from.type === "board" ? { row: from.row, col: from.col } : null, to: null, occupant: "" });
     setHeld(null);
   }
 
@@ -226,9 +266,10 @@ export function EditBoardPage() {
       const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
       if (distance > 5) pending.moved = true;
       if (!pending.moved) return;
+      pointerRef.current = { x: event.clientX, y: event.clientY };
       setDragging(pending.held);
       if (ghostRef.current) {
-        ghostRef.current.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 12}px)`;
+        ghostRef.current.style.transform = `translate(${event.clientX + 14}px, ${event.clientY + 14}px)`;
       }
     };
     const up = (event: PointerEvent) => {
@@ -270,6 +311,7 @@ export function EditBoardPage() {
       setBaseRevision(next.revision);
       setUndoStack([]);
       setRedoStack([]);
+      setOps([]);
       setBanner("");
       setAnnouncement("Saved");
     } catch (error) {
@@ -309,6 +351,13 @@ export function EditBoardPage() {
       setBanner(error instanceof Error ? error.message : "Could not delete card");
     }
   }
+
+  const dependents = useMemo(() => {
+    const result: Record<number, number> = {};
+    if (!savedDraftSnapshot) return result;
+    for (const op of ops) result[op.id] = replayWithout(savedDraftSnapshot, ops, op.id).dropped.length;
+    return result;
+  }, [ops, savedDraftSnapshot]);
 
   const changes = draft && savedDraftSnapshot ? diffMoves(savedDraftSnapshot, draft) : [];
   const searchQuery = search.trim().toLowerCase();
@@ -416,8 +465,10 @@ export function EditBoardPage() {
       });
       setDraft((current) => (current ? swap(current) : current));
       setSavedDraftSnapshot((current) => (current ? swap(current) : current));
-      setUndoStack((stack) => stack.map(swap));
-      setRedoStack((stack) => stack.map(swap));
+      const swapSnap = (snap: Snap): Snap => ({ state: swap(snap.state), ops: renameInOps(snap.ops, name, target) });
+      setUndoStack((stack) => stack.map(swapSnap));
+      setRedoStack((stack) => stack.map(swapSnap));
+      setOps((current) => renameInOps(current, name, target));
       setBaseRevision(next.revision);
       setImages((current) => ({ ...current, [target]: current[name] ?? null }));
       setModalName(target);
@@ -472,6 +523,7 @@ export function EditBoardPage() {
           setDraft(savedDraftSnapshot ? { grid: savedDraftSnapshot.grid.map((row) => row.slice()), todos: [...savedDraftSnapshot.todos] } : draft);
           setUndoStack([]);
           setRedoStack([]);
+          setOps([]);
         }}>Discard</button>
         <div className="edit-layout-switch" role="group" aria-label="Board format">
           <button type="button" className={layout === "square" ? "active" : ""} aria-pressed={layout === "square"} onClick={() => setLayout("square")}>Square</button>
@@ -480,6 +532,12 @@ export function EditBoardPage() {
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
       </header>
+      <StagedChanges
+        ops={ops}
+        dependents={dependents}
+        onRevert={revertOp}
+        onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
+      />
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
@@ -738,8 +796,7 @@ export function EditBoardPage() {
           </div>
         )}
       </section>
-      {dragging && ghostRef.current === null && <div ref={(node) => { ghostRef.current = node; }} className="drag-ghost" style={{ transform: "translate(-1000px,-1000px)" }}>{dragging.name}</div>}
-      {dragging && ghostRef.current && <div className="drag-label">{dragging.name}</div>}
+      {dragging && <DragGhost name={dragging.name} imageUrl={assetUrl(images[dragging.name]?.thumbnail_url || images[dragging.name]?.image_url) || ""} pointerRef={pointerRef} ghostRef={ghostRef} />}
       {modalName && <ImageModal
         name={modalCardName(modalName)}
         context={modalCardContext(modalName)}

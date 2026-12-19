@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";
 import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
@@ -12,6 +12,49 @@ function tierHue(tier: number, size: number) {
 }
 
 type Held = { name: string; from: BoardLocation };
+
+type BoardSlotProps = {
+  name: string;
+  row: number;
+  col: number;
+  tier: number;
+  points: number;
+  hue: number | null;
+  matched: boolean;
+  pulse: boolean;
+  heldName: string;
+  imageUrl: string;
+  onPlace: (row: number, col: number) => void;
+  onOpen: (name: string) => void;
+  onDown: (event: React.PointerEvent, name: string, row: number, col: number) => void;
+};
+
+// Memoised so that typing in a search box, hovering, dragging etc. only re-render the slots that actually changed.
+const BoardSlot = memo(function BoardSlot({ name, row, col, tier, points, hue, matched, pulse, heldName, imageUrl, onPlace, onOpen, onDown }: BoardSlotProps) {
+  const occupied = Boolean(name);
+  return (
+    <button
+      type="button"
+      data-slot
+      data-row={row}
+      data-col={col}
+      data-tier={tier}
+      style={hue === null ? undefined : ({ "--tier-hue": hue } as React.CSSProperties)}
+      className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${pulse ? "destination-pulse" : ""}`}
+      title={`${slotRef(row, col)} · tier ${tier} · ${points} pts${name ? ` · ${name}` : ""}`}
+      onClick={() => onPlace(row, col)}
+      onDoubleClick={() => occupied && onOpen(name)}
+      onPointerDown={(event) => occupied && onDown(event, name, row, col)}
+      aria-label={`${slotRef(row, col)}, ${occupied ? name : "empty"}, tier ${tier}, ${points} points`}
+    >
+      {hue !== null && <i className="tier-badge">{tier}</i>}
+      {occupied ? <>
+        {imageUrl ? <img src={imageUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : <span className="edit-slot-placeholder" />}
+        <span>{name}</span>
+      </> : <><b>{slotRef(row, col)}</b>{heldName && <em>{`Place ${heldName}`}</em>}</>}
+    </button>
+  );
+});
 
 export function EditBoardPage() {
   const boardApi = useBoard();
@@ -64,15 +107,18 @@ export function EditBoardPage() {
     setBaseRevision(saved.revision);
   }, [saved, draft]);
 
+  const requestedImages = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!draft) return;
-    const queries = [...draft.grid.flat(), ...draft.todos].filter(Boolean);
+    // Only ask for cards we have not requested yet, instead of re-requesting the whole board after every move.
+    const queries = [...new Set([...draft.grid.flat(), ...draft.todos].filter((name) => name && !requestedImages.current.has(name)))];
     if (!queries.length) return;
+    queries.forEach((name) => requestedImages.current.add(name));
     fetch(`${API}/api/v1/images`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ queries }),
-    }).then((response) => response.json()).then((body) => setImages(body.results || {})).catch(() => undefined);
+    }).then((response) => response.json()).then((body) => setImages((current) => ({ ...current, ...(body.results || {}) }))).catch(() => queries.forEach((name) => requestedImages.current.delete(name)));
   }, [draft?.grid, draft?.todos]);
 
   useEffect(() => {
@@ -161,6 +207,17 @@ export function EditBoardPage() {
       }, 250);
     }
   }
+
+  const latest = useRef({ held, placeAt, startPointer });
+  latest.current = { held, placeAt, startPointer };
+  const onSlotPlace = useCallback((row: number, col: number) => {
+    const { held: current, placeAt: place } = latest.current;
+    if (current) place(current.from, row, col);
+  }, []);
+  const onSlotOpen = useCallback((name: string) => setModalName(name), []);
+  const onSlotDown = useCallback((event: React.PointerEvent, name: string, row: number, col: number) => {
+    latest.current.startPointer(event, { name, from: { type: "board", row, col } });
+  }, []);
 
   useEffect(() => {
     const move = (event: PointerEvent) => {
@@ -263,6 +320,8 @@ export function EditBoardPage() {
     }));
     return result;
   }, [draft, searchQuery]);
+
+  const matchKeys = useMemo(() => new Set(matches.map((match) => `${match.row}:${match.col}`)), [matches]);
 
   const todoMatches = todoSearch.trim()
     ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
@@ -431,39 +490,33 @@ export function EditBoardPage() {
               <span>T{2 * size - 1} · {pointsOf(0, 0, size)} pts</span>
             </div>
           )}
-          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport" autoSize>
+          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport" autoSize wheelLocked={() => dragRef.current !== null}>
             <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`} style={{ width: layout === "square" ? stageWidth : Math.min(stageWidth, 960) }}>
               <div className={layout === "square" ? "diamond-grid edit-square-grid" : "diamond-grid"} style={layout === "square" ? { gridTemplateColumns: `repeat(${size}, 1fr)` } : undefined}>
                 {rows.map((row, rowIndex) => (
                   <div className={layout === "square" ? "square-row" : "diamond-row"} key={rowIndex}>
                     {row.map((cell) => {
-                      const occupied = Boolean(cell.name);
                       const tier = tierOf(cell.row, cell.col, size);
-                      const points = pointsOf(cell.row, cell.col, size);
-                      const heldText = held ? `Place ${held.name}` : "";
-                      const matched = matches.some((match) => match.row === cell.row && match.col === cell.col);
+                      const key = `${cell.row}:${cell.col}`;
+                      const image = cell.name ? images[cell.name] : null;
+                      const imageUrl = image?.thumbnail_url || image?.image_url;
                       return (
-                        <button
-                          type="button"
-                          key={`${cell.row}:${cell.col}`}
-                          data-slot
-                          data-row={cell.row}
-                          data-col={cell.col}
-                          data-tier={tier}
-                          style={layout === "square" ? ({ "--tier-hue": tierHue(tier, size) } as React.CSSProperties) : undefined}
-                          className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${highlight === `${cell.row}:${cell.col}` ? "destination-pulse" : ""}`}
-                          title={`${slotRef(cell.row, cell.col)} · tier ${tier} · ${points} pts${cell.name ? ` · ${cell.name}` : ""}`}
-                          onClick={() => held && placeAt(held.from, cell.row, cell.col)}
-                          onDoubleClick={() => occupied && setModalName(cell.name)}
-                          onPointerDown={(event) => occupied && startPointer(event, { name: cell.name, from: { type: "board", row: cell.row, col: cell.col } })}
-                          aria-label={`${slotRef(cell.row, cell.col)}, ${occupied ? cell.name : "empty"}, tier ${tier}, ${points} points`}
-                        >
-                          {layout === "square" && <i className="tier-badge">{tier}</i>}
-                          {occupied ? <>
-                            {images[cell.name]?.thumbnail_url || images[cell.name]?.image_url ? <img src={assetUrl(images[cell.name]?.thumbnail_url || images[cell.name]?.image_url)} alt="" draggable={false} /> : <span className="edit-slot-placeholder" />}
-                            <span>{cardLabel(cell.name)}</span>
-                          </> : <><b>{slotRef(cell.row, cell.col)}</b>{heldText && <em>{heldText}</em>}</>}
-                        </button>
+                        <BoardSlot
+                          key={key}
+                          name={cell.name}
+                          row={cell.row}
+                          col={cell.col}
+                          tier={tier}
+                          points={pointsOf(cell.row, cell.col, size)}
+                          hue={layout === "square" ? tierHue(tier, size) : null}
+                          matched={matchKeys.has(key)}
+                          pulse={highlight === key}
+                          heldName={cell.name ? "" : held?.name ?? ""}
+                          imageUrl={assetUrl(imageUrl) || ""}
+                          onPlace={onSlotPlace}
+                          onOpen={onSlotOpen}
+                          onDown={onSlotDown}
+                        />
                       );
                     })}
                   </div>

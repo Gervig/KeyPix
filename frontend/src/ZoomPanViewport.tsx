@@ -7,9 +7,13 @@ type Props = {
   className?: string;
   /** Size the scrollable area to the content (instead of the fixed 960x880 box). */
   autoSize?: boolean;
+  /** While this returns true (e.g. a card is being dragged) the wheel scrolls the page instead of zooming. */
+  wheelLocked?: () => boolean;
 };
 
-export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "", autoSize = false }: Props) {
+export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "", autoSize = false, wheelLocked }: Props) {
+  const wheelLockedRef = useRef(wheelLocked);
+  wheelLockedRef.current = wheelLocked;
   const innerRef = useRef<HTMLDivElement | null>(null);
   const [contentSize, setContentSize] = useState({ w: 960, h: 880 });
   const [zoom, setZoom] = useState(1);
@@ -50,6 +54,7 @@ export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, classNam
     const viewport = viewportRef.current;
     if (!viewport) return;
     const wheel = (event: WheelEvent) => {
+      if (wheelLockedRef.current?.()) return; // let the browser scroll the page
       event.preventDefault();
       setZoomLevel(zoomRef.current + (event.deltaY < 0 ? 0.25 : -0.25), event.clientX, event.clientY);
     };

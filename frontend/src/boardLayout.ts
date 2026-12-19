@@ -33,6 +33,25 @@ export function diamondRows(grid: string[][]): { name: string; row: number; col:
   return rows;
 }
 
+/** Square view (same orientation as the Dice game): the diamond rotated into a size x size square.
+ * Screen cell (x, y) shows grid[x][y]; tier 1 ends up bottom-right. Cells keep their real row/col. */
+export function squareRows(grid: string[][]): { name: string; row: number; col: number }[][] {
+  const size = grid.length;
+  return Array.from({ length: size }, (_, y) =>
+    Array.from({ length: size }, (_, x) => ({ name: grid[x][y], row: x, col: y })));
+}
+
+export type BoardLayoutMode = "square" | "diamond";
+export const BOARD_LAYOUT_KEY = "keypix-edit-board-layout";
+
+export function readBoardLayout(): BoardLayoutMode {
+  try {
+    return window.localStorage.getItem(BOARD_LAYOUT_KEY) === "diamond" ? "diamond" : "square";
+  } catch {
+    return "square";
+  }
+}
+
 export type BoardLocation =
   | { type: "board"; row: number; col: number }
   | { type: "todo"; name?: string };

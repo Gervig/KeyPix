@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";
-import { applyMove, countFilled, diffMoves, diamondRows, pointsOf, slotRef, tierOf, type BoardLocation, type BoardState } from "./boardLayout";
+import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
@@ -34,6 +34,11 @@ export function EditBoardPage() {
   const [banner, setBanner] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [highlight, setHighlight] = useState("");
+  const [layout, setLayoutState] = useState<BoardLayoutMode>(readBoardLayout);
+  function setLayout(next: BoardLayoutMode) {
+    setLayoutState(next);
+    try { window.localStorage.setItem(BOARD_LAYOUT_KEY, next); } catch { /* ignore */ }
+  }
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
 
@@ -298,7 +303,7 @@ export function EditBoardPage() {
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
-  const rows = diamondRows(draft.grid);
+  const rows = layout === "square" ? squareRows(draft.grid) : diamondRows(draft.grid);
 
   function cardLabel(name: string) {
     return name;
@@ -395,6 +400,10 @@ export function EditBoardPage() {
           setUndoStack([]);
           setRedoStack([]);
         }}>Discard</button>
+        <div className="edit-layout-switch" role="group" aria-label="Board format">
+          <button type="button" className={layout === "square" ? "active" : ""} aria-pressed={layout === "square"} onClick={() => setLayout("square")}>Square</button>
+          <button type="button" className={layout === "diamond" ? "active" : ""} aria-pressed={layout === "diamond"} onClick={() => setLayout("diamond")}>Diamond</button>
+        </div>
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
       </header>
@@ -402,10 +411,10 @@ export function EditBoardPage() {
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
           <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport">
-            <div className="diamond-stage edit-diamond-stage">
-              <div className="diamond-grid">
+            <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`}>
+              <div className={layout === "square" ? "diamond-grid edit-square-grid" : "diamond-grid"} style={layout === "square" ? { gridTemplateColumns: `repeat(${size}, 1fr)` } : undefined}>
                 {rows.map((row, rowIndex) => (
-                  <div className="diamond-row" key={rowIndex}>
+                  <div className={layout === "square" ? "square-row" : "diamond-row"} key={rowIndex}>
                     {row.map((cell) => {
                       const occupied = Boolean(cell.name);
                       const tier = tierOf(cell.row, cell.col, size);

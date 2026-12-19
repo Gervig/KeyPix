@@ -587,3 +587,12 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .dice-fly{position:fixed;z-index:50;pointer-events:none;border-radius:8px;overflow:hidden;border:3px solid #d6f25d;box-shadow:0 0 40px #d6f25d66,0 12px 40px #000a;background:#171917;container-type:inline-size}
 .dice-fly img{width:100%;height:100%;object-fit:cover;display:block}
 .dice-fly span{position:absolute;left:0;right:0;bottom:0;padding:3cqw 4cqw;background:linear-gradient(transparent,#000d);font-weight:700;font-size:max(7px,8cqw);line-height:1.15;color:#fff;text-align:center}
+
+.edit-layout-switch{display:inline-flex;border:1px solid #42473e;border-radius:6px;overflow:hidden}
+.edit-layout-switch button{background:#1b1e1b;color:#969d92;border:0;padding:8px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.edit-layout-switch button.active{background:#d6f25d;color:#111}
+.edit-square-grid{display:grid!important;align-items:stretch}
+.edit-square-grid .square-row{display:contents}
+.edit-square-grid .edit-slot{flex:none;width:auto}
+.edit-diamond-stage.edit-square{width:clamp(480px,calc(100vh - 310px),960px);min-width:0}
+.edit-diamond-stage.edit-square .diamond-grid{width:100%;min-width:0}

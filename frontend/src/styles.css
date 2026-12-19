@@ -599,3 +599,8 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .edit-diamond-area .zoom-pan-viewport{height:auto}
 .edit-diamond-area .zoom-pan-content-viewport{flex:none;overflow:auto}
 .edit-todo-tray .todo-tray-grid{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}
+.edit-square-grid .edit-slot::after{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:hsl(var(--tier-hue) 75% 55%);pointer-events:none;z-index:1}
+.edit-square-grid .edit-slot>span:not(.edit-slot-placeholder),.edit-square-grid .edit-slot b,.edit-square-grid .edit-slot em{z-index:2}
+.tier-badge{position:absolute;top:1px;left:2px;z-index:3;font:700 9px "DM Mono",monospace;font-style:normal;color:hsl(var(--tier-hue) 85% 72%);text-shadow:0 1px 3px #000;pointer-events:none}
+.tier-legend{display:flex;align-items:center;gap:10px;margin-bottom:8px;font:11px "DM Mono",monospace;color:#969d92}
+.tier-legend-bar{flex:1;max-width:420px;height:10px;border-radius:5px}

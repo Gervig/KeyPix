@@ -5,6 +5,12 @@ import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
 
+/** Hue for a tier: T1 (most points) is warm gold, the top tier is cool blue. */
+function tierHue(tier: number, size: number) {
+  const f = (tier - 1) / Math.max(1, 2 * size - 2);
+  return Math.round(50 + 180 * f);
+}
+
 type Held = { name: string; from: BoardLocation };
 
 export function EditBoardPage() {
@@ -418,6 +424,13 @@ export function EditBoardPage() {
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
+          {layout === "square" && (
+            <div className="tier-legend" aria-label="Tier colour scale">
+              <span>T1 · {pointsOf(size - 1, size - 1, size)} pts</span>
+              <div className="tier-legend-bar" style={{ background: `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map((f) => `hsl(${tierHue(1 + f * (2 * size - 2), size)} 70% 50%)`).join(",")})` }} />
+              <span>T{2 * size - 1} · {pointsOf(0, 0, size)} pts</span>
+            </div>
+          )}
           <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport" autoSize>
             <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`} style={{ width: layout === "square" ? stageWidth : Math.min(stageWidth, 960) }}>
               <div className={layout === "square" ? "diamond-grid edit-square-grid" : "diamond-grid"} style={layout === "square" ? { gridTemplateColumns: `repeat(${size}, 1fr)` } : undefined}>
@@ -436,6 +449,8 @@ export function EditBoardPage() {
                           data-slot
                           data-row={cell.row}
                           data-col={cell.col}
+                          data-tier={tier}
+                          style={layout === "square" ? ({ "--tier-hue": tierHue(tier, size) } as React.CSSProperties) : undefined}
                           className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${highlight === `${cell.row}:${cell.col}` ? "destination-pulse" : ""}`}
                           title={`${slotRef(cell.row, cell.col)} · tier ${tier} · ${points} pts${cell.name ? ` · ${cell.name}` : ""}`}
                           onClick={() => held && placeAt(held.from, cell.row, cell.col)}
@@ -443,6 +458,7 @@ export function EditBoardPage() {
                           onPointerDown={(event) => occupied && startPointer(event, { name: cell.name, from: { type: "board", row: cell.row, col: cell.col } })}
                           aria-label={`${slotRef(cell.row, cell.col)}, ${occupied ? cell.name : "empty"}, tier ${tier}, ${points} points`}
                         >
+                          {layout === "square" && <i className="tier-badge">{tier}</i>}
                           {occupied ? <>
                             {images[cell.name]?.thumbnail_url || images[cell.name]?.image_url ? <img src={assetUrl(images[cell.name]?.thumbnail_url || images[cell.name]?.image_url)} alt="" draggable={false} /> : <span className="edit-slot-placeholder" />}
                             <span>{cardLabel(cell.name)}</span>

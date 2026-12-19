@@ -5,9 +5,17 @@ type Props = {
   minZoom?: number;
   maxZoom?: number;
   className?: string;
+  /** Size the scrollable area to the content (instead of the fixed 960x880 box). */
+  autoSize?: boolean;
+  /** While this returns true (e.g. a card is being dragged) the wheel scrolls the page instead of zooming. */
+  wheelLocked?: () => boolean;
 };
 
-export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "" }: Props) {
+export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, className = "", autoSize = false, wheelLocked }: Props) {
+  const wheelLockedRef = useRef(wheelLocked);
+  wheelLockedRef.current = wheelLocked;
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  const [contentSize, setContentSize] = useState({ w: 960, h: 880 });
   const [zoom, setZoom] = useState(1);
   const [panning, setPanning] = useState(false);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -33,9 +41,20 @@ export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, classNam
   }
 
   useEffect(() => {
+    const inner = innerRef.current;
+    if (!autoSize || !inner || typeof ResizeObserver === "undefined") return;
+    const measure = () => setContentSize({ w: inner.offsetWidth, h: inner.offsetHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [autoSize]);
+
+  useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const wheel = (event: WheelEvent) => {
+      if (wheelLockedRef.current?.()) return; // let the browser scroll the page
       event.preventDefault();
       setZoomLevel(zoomRef.current + (event.deltaY < 0 ? 0.25 : -0.25), event.clientX, event.clientY);
     };
@@ -87,8 +106,8 @@ export function ZoomPanViewport({ children, minZoom = 0.5, maxZoom = 3, classNam
         onMouseLeave={stopPan}
         onContextMenu={(event) => event.preventDefault()}
       >
-        <div className="zoom-pan-scale" style={{ width: 960 * zoom, height: 880 * zoom }}>
-          <div className="zoom-pan-scale-inner" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>{children}</div>
+        <div className="zoom-pan-scale" style={autoSize ? { width: contentSize.w * zoom + 48, height: contentSize.h * zoom + 48 } : { width: 960 * zoom, height: 880 * zoom }}>
+          <div ref={innerRef} className="zoom-pan-scale-inner" style={{ transform: `scale(${zoom})`, transformOrigin: "top left" }}>{children}</div>
         </div>
       </div>
     </div>

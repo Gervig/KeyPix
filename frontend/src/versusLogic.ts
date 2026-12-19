@@ -4,7 +4,7 @@ import { seededRandom } from "./random";
 export type VersusCard = { name: string; row: number; col: number };
 export type Guess = "left" | "equal" | "right";
 export type Outcome = "left" | "equal" | "right";
-export type VersusMode = "balanced" | "shuffle";
+export type VersusMode = "balanced" | "shuffle" | "timed";
 
 function plainCompare(left: string, right: string): number {
   if (left < right) return -1;
@@ -57,7 +57,7 @@ export function drawPair(
   equalPairChance: number,
   mode: VersusMode = "balanced",
 ): [VersusCard, VersusCard] | null {
-  if (mode === "shuffle") return drawShufflePair(cards, seed, round);
+  if (mode === "shuffle" || mode === "timed") return drawShufflePair(cards, seed, round);
   const unused = cards.filter((card) => !isUsed(card, used));
   if (unused.length < 2) return null;
 
@@ -131,6 +131,12 @@ export function scoreFor(
 ): number {
   if (mode === "correctGuesses") return correct ? 1 : 0;
   return livesAfter > 0 ? 1 : 0;
+}
+
+/** Timed mode: 1 point per correct guess, `equalPoints` for correctly spotting an equal pair. */
+export function timedPoints(correct: boolean, outcome: Outcome, equalPoints: number): number {
+  if (!correct) return 0;
+  return outcome === "equal" ? equalPoints : 1;
 }
 
 export function findCard(

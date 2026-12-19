@@ -1,11 +1,72 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { StagedChanges } from "./StagedChangesList";
+import { reconcileCards, renameInOps, replayWithout, type StagedOp } from "./stagedChanges";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";
-import { applyMove, countFilled, diffMoves, diamondRows, pointsOf, slotRef, tierOf, type BoardLocation, type BoardState } from "./boardLayout";
+import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierHue, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
 
+
 type Held = { name: string; from: BoardLocation };
+type Snap = { state: BoardState; ops: StagedOp[] };
+
+/** Small, semi-transparent copy of the card that follows the pointer while dragging. */
+function DragGhost({ name, imageUrl, pointerRef, ghostRef }: { name: string; imageUrl: string; pointerRef: React.MutableRefObject<{ x: number; y: number }>; ghostRef: React.MutableRefObject<HTMLDivElement | null> }) {
+  return (
+    <div
+      ref={(node) => { ghostRef.current = node; }}
+      className="drag-ghost"
+      style={{ transform: `translate(${pointerRef.current.x + 14}px, ${pointerRef.current.y + 14}px)` }}
+    >
+      {imageUrl ? <img src={imageUrl} alt="" draggable={false} /> : <span className="drag-ghost-blank" />}
+      <span>{name}</span>
+    </div>
+  );
+}
+
+type BoardSlotProps = {
+  name: string;
+  row: number;
+  col: number;
+  tier: number;
+  points: number;
+  hue: number | null;
+  matched: boolean;
+  pulse: boolean;
+  heldName: string;
+  imageUrl: string;
+  onPlace: (row: number, col: number) => void;
+  onOpen: (name: string) => void;
+  onDown: (event: React.PointerEvent, name: string, row: number, col: number) => void;
+};
+
+// Memoised so that typing in a search box, hovering, dragging etc. only re-render the slots that actually changed.
+const BoardSlot = memo(function BoardSlot({ name, row, col, tier, points, hue, matched, pulse, heldName, imageUrl, onPlace, onOpen, onDown }: BoardSlotProps) {
+  const occupied = Boolean(name);
+  return (
+    <button
+      type="button"
+      data-slot
+      data-row={row}
+      data-col={col}
+      data-tier={tier}
+      style={hue === null ? undefined : ({ "--tier-hue": hue } as React.CSSProperties)}
+      className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${pulse ? "destination-pulse" : ""}`}
+      title={`${slotRef(row, col)} · tier ${tier} · ${points} pts${name ? ` · ${name}` : ""}`}
+      onClick={() => onPlace(row, col)}
+      onDoubleClick={() => occupied && onOpen(name)}
+      onPointerDown={(event) => occupied && onDown(event, name, row, col)}
+      aria-label={`${slotRef(row, col)}, ${occupied ? name : "empty"}, tier ${tier}, ${points} points`}
+    >
+      {hue !== null && <i className="tier-badge">{tier}</i>}
+      {occupied ? <>
+        {imageUrl ? <img src={imageUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : <span className="edit-slot-placeholder" />}
+        <span>{name}</span>
+      </> : <><b>{slotRef(row, col)}</b>{heldName && <em>{`Place ${heldName}`}</em>}</>}
+    </button>
+  );
+});
 
 export function EditBoardPage() {
   const boardApi = useBoard();
@@ -13,8 +74,10 @@ export function EditBoardPage() {
   const [draft, setDraft] = useState<BoardState | null>(null);
   const [baseRevision, setBaseRevision] = useState(0);
   const [savedDraftSnapshot, setSavedDraftSnapshot] = useState<BoardState | null>(null);
-  const [undoStack, setUndoStack] = useState<BoardState[]>([]);
-  const [redoStack, setRedoStack] = useState<BoardState[]>([]);
+  const [undoStack, setUndoStack] = useState<Snap[]>([]);
+  const [redoStack, setRedoStack] = useState<Snap[]>([]);
+  const [ops, setOps] = useState<StagedOp[]>([]);
+  const nextOpId = useRef(1);
   const [held, setHeld] = useState<Held | null>(null);
   const [dragging, setDragging] = useState<Held | null>(null);
   const [search, setSearch] = useState("");
@@ -34,7 +97,21 @@ export function EditBoardPage() {
   const [banner, setBanner] = useState("");
   const [announcement, setAnnouncement] = useState("");
   const [highlight, setHighlight] = useState("");
+  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  // Page content is max 1400px wide with 38px side padding; leave room for the viewport frame/padding.
+  const stageWidth = Math.max(480, Math.min(viewportWidth, 1400) - 76 - 52);
+  const [layout, setLayoutState] = useState<BoardLayoutMode>(readBoardLayout);
+  function setLayout(next: BoardLayoutMode) {
+    setLayoutState(next);
+    try { window.localStorage.setItem(BOARD_LAYOUT_KEY, next); } catch { /* ignore */ }
+  }
   const ghostRef = useRef<HTMLDivElement | null>(null);
+  const pointerRef = useRef({ x: -1000, y: -1000 });
   const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -45,15 +122,18 @@ export function EditBoardPage() {
     setBaseRevision(saved.revision);
   }, [saved, draft]);
 
+  const requestedImages = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (!draft) return;
-    const queries = [...draft.grid.flat(), ...draft.todos].filter(Boolean);
+    // Only ask for cards we have not requested yet, instead of re-requesting the whole board after every move.
+    const queries = [...new Set([...draft.grid.flat(), ...draft.todos].filter((name) => name && !requestedImages.current.has(name)))];
     if (!queries.length) return;
+    queries.forEach((name) => requestedImages.current.add(name));
     fetch(`${API}/api/v1/images`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ queries }),
-    }).then((response) => response.json()).then((body) => setImages(body.results || {})).catch(() => undefined);
+    }).then((response) => response.json()).then((body) => setImages((current) => ({ ...current, ...(body.results || {}) }))).catch(() => queries.forEach((name) => requestedImages.current.delete(name)));
   }, [draft?.grid, draft?.todos]);
 
   useEffect(() => {
@@ -83,28 +163,43 @@ export function EditBoardPage() {
     return () => window.removeEventListener("keydown", keydown);
   });
 
-  function commit(next: BoardState, message: string) {
+  function commit(next: BoardState, message: string, op: Omit<StagedOp, "id">) {
     if (!draft) return;
-    setUndoStack((stack) => [...stack, draft]);
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
     setRedoStack([]);
     setDraft(next);
+    setOps((current) => [...current, { ...op, id: nextOpId.current++ }]);
     setAnnouncement(message);
   }
 
   function undo() {
     if (!draft || undoStack.length === 0) return;
     const previous = undoStack[undoStack.length - 1];
-    setRedoStack((stack) => [draft, ...stack]);
+    setRedoStack((stack) => [{ state: draft, ops }, ...stack]);
     setUndoStack((stack) => stack.slice(0, -1));
-    setDraft(previous);
+    setDraft(previous.state);
+    setOps(previous.ops);
   }
 
   function redo() {
     if (!draft || redoStack.length === 0) return;
     const next = redoStack[0];
-    setUndoStack((stack) => [...stack, draft]);
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
     setRedoStack((stack) => stack.slice(1));
-    setDraft(next);
+    setDraft(next.state);
+    setOps(next.ops);
+  }
+
+  /** Reverts one staged change; later changes that depended on it (e.g. moved the same card again) go with it. */
+  function revertOp(id: number) {
+    if (!draft || !savedDraftSnapshot) return;
+    const { state, kept, dropped } = replayWithout(savedDraftSnapshot, ops, id);
+    if (dropped.length && !window.confirm(`${dropped.length} later change${dropped.length === 1 ? " depends" : "s depend"} on this one and will be reverted too. Continue?`)) return;
+    setUndoStack((stack) => [...stack, { state: draft, ops }]);
+    setRedoStack([]);
+    setDraft(reconcileCards(state, draft));
+    setOps(kept);
+    setAnnouncement("Change reverted");
   }
 
   function placeAt(from: BoardLocation, row: number, col: number) {
@@ -114,7 +209,12 @@ export function EditBoardPage() {
     if (!card) return;
     const next = applyMove(draft, from, { type: "board", row, col });
     if (JSON.stringify(next) === JSON.stringify(draft)) return;
-    commit(next, occupied ? `${card} swapped with ${occupied} at ${slotRef(row, col)}` : `${card} moved to ${slotRef(row, col)}`);
+    commit(next, occupied ? `${card} swapped with ${occupied} at ${slotRef(row, col)}` : `${card} moved to ${slotRef(row, col)}`, {
+      card,
+      from: from.type === "board" ? { row: from.row, col: from.col } : null,
+      to: { row, col },
+      occupant: occupied,
+    });
     setHeld(null);
     setHighlight(`${row}:${col}`);
     window.setTimeout(() => setHighlight(""), 600);
@@ -129,7 +229,7 @@ export function EditBoardPage() {
     const card = from.type === "board" ? draft.grid[from.row][from.col] : from.name;
     if (!card) return;
     const next = applyMove(draft, from, { type: "todo" });
-    commit(next, `${card} moved to TODO`);
+    commit(next, `${card} moved to TODO`, { card, from: from.type === "board" ? { row: from.row, col: from.col } : null, to: null, occupant: "" });
     setHeld(null);
   }
 
@@ -143,6 +243,17 @@ export function EditBoardPage() {
     }
   }
 
+  const latest = useRef({ held, placeAt, startPointer });
+  latest.current = { held, placeAt, startPointer };
+  const onSlotPlace = useCallback((row: number, col: number) => {
+    const { held: current, placeAt: place } = latest.current;
+    if (current) place(current.from, row, col);
+  }, []);
+  const onSlotOpen = useCallback((name: string) => setModalName(name), []);
+  const onSlotDown = useCallback((event: React.PointerEvent, name: string, row: number, col: number) => {
+    latest.current.startPointer(event, { name, from: { type: "board", row, col } });
+  }, []);
+
   useEffect(() => {
     const move = (event: PointerEvent) => {
       const pending = dragRef.current;
@@ -150,9 +261,10 @@ export function EditBoardPage() {
       const distance = Math.hypot(event.clientX - pending.startX, event.clientY - pending.startY);
       if (distance > 5) pending.moved = true;
       if (!pending.moved) return;
+      pointerRef.current = { x: event.clientX, y: event.clientY };
       setDragging(pending.held);
       if (ghostRef.current) {
-        ghostRef.current.style.transform = `translate(${event.clientX + 12}px, ${event.clientY + 12}px)`;
+        ghostRef.current.style.transform = `translate(${event.clientX + 14}px, ${event.clientY + 14}px)`;
       }
     };
     const up = (event: PointerEvent) => {
@@ -194,6 +306,7 @@ export function EditBoardPage() {
       setBaseRevision(next.revision);
       setUndoStack([]);
       setRedoStack([]);
+      setOps([]);
       setBanner("");
       setAnnouncement("Saved");
     } catch (error) {
@@ -234,6 +347,13 @@ export function EditBoardPage() {
     }
   }
 
+  const dependents = useMemo(() => {
+    const result: Record<number, number> = {};
+    if (!savedDraftSnapshot) return result;
+    for (const op of ops) result[op.id] = replayWithout(savedDraftSnapshot, ops, op.id).dropped.length;
+    return result;
+  }, [ops, savedDraftSnapshot]);
+
   const changes = draft && savedDraftSnapshot ? diffMoves(savedDraftSnapshot, draft) : [];
   const searchQuery = search.trim().toLowerCase();
   const matches = useMemo(() => {
@@ -244,6 +364,8 @@ export function EditBoardPage() {
     }));
     return result;
   }, [draft, searchQuery]);
+
+  const matchKeys = useMemo(() => new Set(matches.map((match) => `${match.row}:${match.col}`)), [matches]);
 
   const todoMatches = todoSearch.trim()
     ? draft?.todos.filter((name) => name.toLowerCase().includes(todoSearch.trim().toLowerCase()))
@@ -298,7 +420,7 @@ export function EditBoardPage() {
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
-  const rows = diamondRows(draft.grid);
+  const rows = layout === "square" ? squareRows(draft.grid) : diamondRows(draft.grid);
 
   function cardLabel(name: string) {
     return name;
@@ -338,8 +460,10 @@ export function EditBoardPage() {
       });
       setDraft((current) => (current ? swap(current) : current));
       setSavedDraftSnapshot((current) => (current ? swap(current) : current));
-      setUndoStack((stack) => stack.map(swap));
-      setRedoStack((stack) => stack.map(swap));
+      const swapSnap = (snap: Snap): Snap => ({ state: swap(snap.state), ops: renameInOps(snap.ops, name, target) });
+      setUndoStack((stack) => stack.map(swapSnap));
+      setRedoStack((stack) => stack.map(swapSnap));
+      setOps((current) => renameInOps(current, name, target));
       setBaseRevision(next.revision);
       setImages((current) => ({ ...current, [target]: current[name] ?? null }));
       setModalName(target);
@@ -377,6 +501,7 @@ export function EditBoardPage() {
       name,
       ref: slotRef(rowIndex, colIndex),
       tier: tierOf(rowIndex, colIndex, size),
+      hue: tierHue(tierOf(rowIndex, colIndex, size), size),
     })).filter((slot) => !slot.name))
       .sort((a, b) => a.tier - b.tier)
     : [];
@@ -394,43 +519,59 @@ export function EditBoardPage() {
           setDraft(savedDraftSnapshot ? { grid: savedDraftSnapshot.grid.map((row) => row.slice()), todos: [...savedDraftSnapshot.todos] } : draft);
           setUndoStack([]);
           setRedoStack([]);
+          setOps([]);
         }}>Discard</button>
+        <div className="edit-layout-switch" role="group" aria-label="Board format">
+          <button type="button" className={layout === "square" ? "active" : ""} aria-pressed={layout === "square"} onClick={() => setLayout("square")}>Square</button>
+          <button type="button" className={layout === "diamond" ? "active" : ""} aria-pressed={layout === "diamond"} onClick={() => setLayout("diamond")}>Diamond</button>
+        </div>
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
       </header>
+      <StagedChanges
+        ops={ops}
+        size={size}
+        dependents={dependents}
+        onRevert={revertOp}
+        onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
+      />
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
-          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport">
-            <div className="diamond-stage edit-diamond-stage">
-              <div className="diamond-grid">
+          {layout === "square" && (
+            <div className="tier-legend" aria-label="Tier colour scale">
+              <span>T1 · {pointsOf(size - 1, size - 1, size)} pts</span>
+              <div className="tier-legend-bar" style={{ background: `linear-gradient(90deg, ${[0, 0.25, 0.5, 0.75, 1].map((f) => `hsl(${tierHue(1 + f * (2 * size - 2), size)} 70% 50%)`).join(",")})` }} />
+              <span>T{2 * size - 1} · {pointsOf(0, 0, size)} pts</span>
+            </div>
+          )}
+          <ZoomPanViewport minZoom={0.5} maxZoom={6} className="edit-viewport" autoSize wheelLocked={() => dragRef.current !== null}>
+            <div className={`diamond-stage edit-diamond-stage ${layout === "square" ? "edit-square" : ""}`} style={{ width: layout === "square" ? stageWidth : Math.min(stageWidth, 960) }}>
+              <div className={layout === "square" ? "diamond-grid edit-square-grid" : "diamond-grid"} style={layout === "square" ? { gridTemplateColumns: `repeat(${size}, 1fr)` } : undefined}>
                 {rows.map((row, rowIndex) => (
-                  <div className="diamond-row" key={rowIndex}>
+                  <div className={layout === "square" ? "square-row" : "diamond-row"} key={rowIndex}>
                     {row.map((cell) => {
-                      const occupied = Boolean(cell.name);
                       const tier = tierOf(cell.row, cell.col, size);
-                      const points = pointsOf(cell.row, cell.col, size);
-                      const heldText = held ? `Place ${held.name}` : "";
-                      const matched = matches.some((match) => match.row === cell.row && match.col === cell.col);
+                      const key = `${cell.row}:${cell.col}`;
+                      const image = cell.name ? images[cell.name] : null;
+                      const imageUrl = image?.thumbnail_url || image?.image_url;
                       return (
-                        <button
-                          type="button"
-                          key={`${cell.row}:${cell.col}`}
-                          data-slot
-                          data-row={cell.row}
-                          data-col={cell.col}
-                          className={`edit-slot ${occupied ? "occupied" : "empty"} ${matched ? "search-match" : ""} ${highlight === `${cell.row}:${cell.col}` ? "destination-pulse" : ""}`}
-                          title={`${slotRef(cell.row, cell.col)} · tier ${tier} · ${points} pts${cell.name ? ` · ${cell.name}` : ""}`}
-                          onClick={() => held && placeAt(held.from, cell.row, cell.col)}
-                          onDoubleClick={() => occupied && setModalName(cell.name)}
-                          onPointerDown={(event) => occupied && startPointer(event, { name: cell.name, from: { type: "board", row: cell.row, col: cell.col } })}
-                          aria-label={`${slotRef(cell.row, cell.col)}, ${occupied ? cell.name : "empty"}, tier ${tier}, ${points} points`}
-                        >
-                          {occupied ? <>
-                            {images[cell.name]?.thumbnail_url || images[cell.name]?.image_url ? <img src={assetUrl(images[cell.name]?.thumbnail_url || images[cell.name]?.image_url)} alt="" draggable={false} /> : <span className="edit-slot-placeholder" />}
-                            <span>{cardLabel(cell.name)}</span>
-                          </> : <><b>{slotRef(cell.row, cell.col)}</b>{heldText && <em>{heldText}</em>}</>}
-                        </button>
+                        <BoardSlot
+                          key={key}
+                          name={cell.name}
+                          row={cell.row}
+                          col={cell.col}
+                          tier={tier}
+                          points={pointsOf(cell.row, cell.col, size)}
+                          hue={layout === "square" ? tierHue(tier, size) : null}
+                          matched={matchKeys.has(key)}
+                          pulse={highlight === key}
+                          heldName={cell.name ? "" : held?.name ?? ""}
+                          imageUrl={assetUrl(imageUrl) || ""}
+                          onPlace={onSlotPlace}
+                          onOpen={onSlotOpen}
+                          onDown={onSlotDown}
+                        />
                       );
                     })}
                   </div>
@@ -652,8 +793,7 @@ export function EditBoardPage() {
           </div>
         )}
       </section>
-      {dragging && ghostRef.current === null && <div ref={(node) => { ghostRef.current = node; }} className="drag-ghost" style={{ transform: "translate(-1000px,-1000px)" }}>{dragging.name}</div>}
-      {dragging && ghostRef.current && <div className="drag-label">{dragging.name}</div>}
+      {dragging && <DragGhost name={dragging.name} imageUrl={assetUrl(images[dragging.name]?.thumbnail_url || images[dragging.name]?.image_url) || ""} pointerRef={pointerRef} ghostRef={ghostRef} />}
       {modalName && <ImageModal
         name={modalCardName(modalName)}
         context={modalCardContext(modalName)}

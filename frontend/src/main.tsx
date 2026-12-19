@@ -418,12 +418,17 @@ const Cell = memo(function Cell({ name, image, selected, onOpen }: { name: strin
   </button>;
 });
 
+function TierTag({ tier, hue }: { tier?: number; hue?: number }) {
+  if (tier === undefined) return null;
+  return <>(<b style={hue === undefined ? undefined : { color: `hsl(${hue} 85% 65%)` }}>T{tier}</b>)</>;
+}
+
 export function ImageModal({ name, context, isTodo, locationLabel, availableBoardSlots, onClose, onChanged, onEdited, onDeleted, onSendToTodo, onSendToBoard }: {
   name: string;
   context: string;
   isTodo: boolean;
   locationLabel?: string;
-  availableBoardSlots?: Array<{ row: number; col: number; ref: string; tier: number }>;
+  availableBoardSlots?: Array<{ row: number; col: number; ref: string; tier: number; hue?: number }>;
   onClose: () => void;
   onChanged: (image: ImageResult) => void;
   onEdited: (name: string, context: string) => Promise<string | void> | void;
@@ -454,7 +459,7 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
   const [saveStatus, setSaveStatus] = useState("");
   const [saving, setSaving] = useState(false);
   const [tierPickerOpen, setTierPickerOpen] = useState(false);
-  const [moveConfirm, setMoveConfirm] = useState<{ kind: "todo" } | { kind: "board"; row: number; col: number; ref: string } | null>(null);
+  const [moveConfirm, setMoveConfirm] = useState<{ kind: "todo" } | { kind: "board"; row: number; col: number; ref: string; tier?: number; hue?: number } | null>(null);
   const boardSlots = availableBoardSlots || [];
   const result = options.results[index];
   let preview = result?.local_path
@@ -941,9 +946,9 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
                       <button
                         type="button"
                         key={`${slot.row}:${slot.col}`}
-                        onClick={() => setMoveConfirm({ kind: "board", row: slot.row, col: slot.col, ref: slot.ref })}
+                        onClick={() => setMoveConfirm({ kind: "board", row: slot.row, col: slot.col, ref: slot.ref, tier: slot.tier, hue: slot.hue })}
                       >
-                        {slot.ref}
+                        {slot.ref} <TierTag tier={slot.tier} hue={slot.hue} />
                       </button>
                     ))}</div>
                   </div>
@@ -952,7 +957,7 @@ export function ImageModal({ name, context, isTodo, locationLabel, availableBoar
             )}
             {moveConfirm && (
               <div className="move-confirm" role="alertdialog" aria-label="Confirm card move">
-                <strong>{moveConfirm.kind === "todo" ? "Send this card to TODO?" : `Send this card to ${moveConfirm.ref}?`}</strong>
+                <strong>{moveConfirm.kind === "todo" ? "Send this card to TODO?" : <>Send this card to {moveConfirm.ref} <TierTag tier={moveConfirm.tier} hue={moveConfirm.hue} />?</>}</strong>
                 <div>
                   <button type="button" onClick={() => {
                     if (moveConfirm.kind === "todo") onSendToTodo?.();

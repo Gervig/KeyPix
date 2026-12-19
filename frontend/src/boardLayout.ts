@@ -52,6 +52,12 @@ export function readBoardLayout(): BoardLayoutMode {
   }
 }
 
+/** Hue for a tier: T1 (most points) is warm gold, the top tier is cool blue. */
+export function tierHue(tier: number, size: number) {
+  const f = (tier - 1) / Math.max(1, 2 * size - 2);
+  return Math.round(50 + 180 * f);
+}
+
 export type BoardLocation =
   | { type: "board"; row: number; col: number }
   | { type: "todo"; name?: string };

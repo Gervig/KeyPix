@@ -2,16 +2,11 @@ import { StagedChanges } from "./StagedChangesList";
 import { reconcileCards, renameInOps, replayWithout, type StagedOp } from "./stagedChanges";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { API, composeCardName, useBoard } from "./boardApi";
-import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
+import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLayout, BOARD_LAYOUT_KEY, pointsOf, slotRef, tierHue, tierOf, type BoardLayoutMode, type BoardLocation, type BoardState } from "./boardLayout";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
 
-/** Hue for a tier: T1 (most points) is warm gold, the top tier is cool blue. */
-function tierHue(tier: number, size: number) {
-  const f = (tier - 1) / Math.max(1, 2 * size - 2);
-  return Math.round(50 + 180 * f);
-}
 
 type Held = { name: string; from: BoardLocation };
 type Snap = { state: BoardState; ops: StagedOp[] };
@@ -534,6 +529,7 @@ export function EditBoardPage() {
       </header>
       <StagedChanges
         ops={ops}
+        size={size}
         dependents={dependents}
         onRevert={revertOp}
         onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}

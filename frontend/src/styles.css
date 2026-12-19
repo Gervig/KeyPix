@@ -610,11 +610,18 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .staged-changes{background:#161916;border:1px solid #2f342d;border-radius:8px;padding:8px 12px;margin-bottom:10px}
 .staged-changes h3{margin:0 0 6px;font:11px "DM Mono",monospace;color:#d6f25d;text-transform:uppercase;letter-spacing:.08em}
 .staged-changes h3 span{color:#969d92;margin-left:6px}
-.staged-changes ol{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:4px 16px;max-height:168px;overflow:auto}
-.staged-changes li{display:flex;align-items:center;gap:8px;font-size:12px;padding:3px 4px;border-radius:4px}
-.staged-changes li:hover{background:#20251f}
-.staged-index{color:#969d92;font:10px "DM Mono",monospace;min-width:18px}
-.staged-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.staged-dep{font:10px "DM Mono",monospace;color:#e0b050}
-.staged-changes li button{background:#1b1e1b;color:#d6f25d;border:1px solid #42473e;border-radius:4px;padding:2px 8px;font:11px "DM Mono",monospace;cursor:pointer}
-.staged-changes li button:hover{border-color:#d6f25d}
+.staged-head,.staged-row{display:grid;grid-template-columns:28px minmax(0,1.2fr) minmax(0,1.6fr) auto;gap:12px;align-items:center}
+.staged-head{font:10px "DM Mono",monospace;color:#969d92;text-transform:uppercase;letter-spacing:.08em;padding:0 6px 4px;border-bottom:1px solid #2f342d}
+.staged-list{max-height:220px;overflow:auto}
+.staged-row{font-size:12px;padding:4px 6px;border-radius:4px}
+.staged-row:hover{background:#20251f}
+.staged-index{color:#969d92;font:10px "DM Mono",monospace}
+.staged-card{min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.staged-action{min-width:0;display:block}
+.staged-action .staged-name{margin:0 2px}
+.staged-name{overflow-wrap:anywhere}
+.staged-tier{font:700 11px "DM Mono",monospace}
+.staged-todo{color:#969d92}
+.staged-dep{font:10px "DM Mono",monospace;color:#e0b050;margin-left:6px}
+.staged-row button{background:#1b1e1b;color:#d6f25d;border:1px solid #42473e;border-radius:4px;padding:2px 8px;font:11px "DM Mono",monospace;cursor:pointer}
+.staged-row button:hover{border-color:#d6f25d}

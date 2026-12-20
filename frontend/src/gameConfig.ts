@@ -29,6 +29,12 @@ export const gameConfig = {
     minPoolSize: 10, // Widen a row's tier range until at least this many unused cards qualify.
     revealPointsBeforePurchase: false, // Reveal tier and points while the round is in progress.
     highscoresKept: 5, // Maximum number of session high-score entries.
+    minCards: 2, // A purchase needs at least this many cards.
+    // Score multiplier by number of cards: first value is for minCards cards (2), then 3, 4, ... The last value is used
+    // for any bigger basket. Derived with `npx vite-node scripts/marketBalance.ts`, which plays many markets as an
+    // experienced player and evens out the average best score per basket size: baskets of 3-4 cards already score about
+    // 6% more than 2, but 5, 6 and 7 cards (the most 1000 coins can buy) fall behind, so they get a bonus.
+    cardMultipliers: [1, 1, 1.02, 1.06, 1.12, 1.23],
   },
   versus: {
     lives: 5, // Starting lives for a run.

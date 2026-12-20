@@ -5,6 +5,8 @@ import { gameConfig } from "./gameConfig";
 import { RemoteImage, assetUrl, type ImageResult } from "./imageShared";
 import {
   bestAffordableScore,
+  cardMultiplier,
+  scoreOf,
   buildMarket,
   marketCardKey,
   remainingBudget,
@@ -88,8 +90,11 @@ export function Market({ onBack }: { onBack: () => void }) {
   const remaining = market ? remainingBudget(market, selected, config) : config.startingCurrency;
   const spent = config.startingCurrency - remaining;
   const spentShare = Math.min(100, (spent / config.startingCurrency) * 100);
-  const resultPoints = market ? totalPoints(market, selected) : 0;
-  const bestScore = market ? bestAffordableScore(market, config.startingCurrency) : 0;
+  const rawPoints = market ? totalPoints(market, selected) : 0;
+  const multiplier = cardMultiplier(config, selected.size);
+  const resultPoints = scoreOf(rawPoints, selected.size, config);
+  const enoughCards = selected.size >= config.minCards;
+  const bestScore = market ? bestAffordableScore(market, config.startingCurrency, config) : 0;
   const achieved = bestScore > 0 ? Math.round((resultPoints / bestScore) * 100) : 0;
 
   function resetRound(nextSeed?: string) {
@@ -123,10 +128,10 @@ export function Market({ onBack }: { onBack: () => void }) {
   }
 
   function purchase() {
-    if (endedRef.current || selected.size === 0 || remaining < 0 || !market) return;
+    if (endedRef.current || selected.size < config.minCards || remaining < 0 || !market) return;
     endedRef.current = true;
     setEnded(true);
-    const score = totalPoints(market, selected);
+    const score = scoreOf(totalPoints(market, selected), selected.size, config);
     setHighscores((current) => {
       const bySeed = new Map(current.map((entry) => [entry.seed, entry]));
       const previous = bySeed.get(seed);
@@ -167,7 +172,7 @@ export function Market({ onBack }: { onBack: () => void }) {
                 <div className="market-wallet" aria-live="polite">
                   <div><span>Remaining</span><strong>{remaining} {config.currencyName}</strong></div>
                   <div><span>Spent</span><b>{spent} {config.currencyName}</b></div>
-                  <div><span>Cards</span><b>{selected.size}</b></div>
+                  <div><span>Cards</span><b>{selected.size}{multiplier !== 1 && <small className="market-multiplier"> ×{multiplier}</small>}</b></div>
                   <div className="market-wallet-bar" aria-label={`${spentShare.toFixed(0)} percent spent`}>
                     <span style={{ width: `${spentShare}%` }} />
                   </div>
@@ -177,7 +182,7 @@ export function Market({ onBack }: { onBack: () => void }) {
                   <div className="market-end-summary">
                     <div><p className="eyebrow">PURCHASE COMPLETE</p><strong>{resultPoints}</strong><span>points</span></div>
                     <div className="market-end-stats">
-                      <span>{selected.size} cards</span>
+                      <span>{selected.size} cards{multiplier !== 1 ? ` · ${rawPoints} pts × ${multiplier}` : ""}</span>
                       <span>{spent} spent</span>
                       <span>{remaining} left</span>
                       <b>Best {bestScore} · {achieved}% achieved</b>
@@ -240,9 +245,11 @@ export function Market({ onBack }: { onBack: () => void }) {
                 {!ended && <button
                   type="button"
                   className="market-purchase"
-                  disabled={selected.size === 0}
+                  disabled={!enoughCards}
                   onClick={purchase}
-                >Purchase</button>}
+                >{enoughCards ? "Purchase" : `Pick at least ${config.minCards} cards`}</button>}
+
+                {!ended && <p className="market-multiplier-hint">Bonus for bigger baskets: {config.cardMultipliers.map((value, index) => `${config.minCards + index}${index === config.cardMultipliers.length - 1 ? "+" : ""} cards ×${value}`).join(" · ")}</p>}
 
                 <aside className="maze-highscores market-highscores">
                   <p className="eyebrow">SESSION HIGHSCORES</p>

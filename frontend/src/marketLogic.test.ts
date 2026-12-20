@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { gameConfig } from "./gameConfig";
 import {
   bestAffordableScore,
+  cardMultiplier,
+  scoreOf,
   buildMarket,
   marketCardKey,
   remainingBudget,
@@ -127,6 +129,77 @@ describe("Market pure logic", () => {
       expect(score).toBeGreaterThanOrEqual(60);
       expect(score).toBeLessThanOrEqual(85);
     }
+  });
+});
+
+describe("Market card-count multiplier", () => {
+  const config = defaultMarketConfig;
+
+  it("does not reward the minimum basket and never rewards fewer cards more", () => {
+    expect(config.minCards).toBe(2);
+    expect(cardMultiplier(config, 2)).toBe(1);
+    for (let count = 3; count <= 12; count += 1) {
+      expect(cardMultiplier(config, count)).toBeGreaterThanOrEqual(cardMultiplier(config, count - 1));
+    }
+    expect(cardMultiplier(config, 7)).toBeGreaterThan(1);
+  });
+
+  it("applies the last multiplier to bigger baskets and rounds the score to one decimal", () => {
+    const last = config.cardMultipliers[config.cardMultipliers.length - 1];
+    expect(cardMultiplier(config, 40)).toBe(last);
+    expect(scoreOf(50, 2, config)).toBe(50);
+    expect(scoreOf(33, 7, config)).toBe(Math.round(33 * last * 10) / 10);
+  });
+
+  it("best score accounts for the multiplier and the minimum basket size", () => {
+    const market = buildMarket(fullGrid(), "mult-1", config);
+    const plain = bestAffordableScore(market, config.startingCurrency);
+    const withBonus = bestAffordableScore(market, config.startingCurrency, config);
+    expect(withBonus).toBeGreaterThanOrEqual(plain - 0.001);
+    // Brute-force: every basket of >= minCards cards within budget.
+    const cards = market.rows.flat();
+    let bruteBest = 0;
+    const visit = (index: number, remaining: number, raw: number, count: number) => {
+      if (index === cards.length) {
+        if (count >= config.minCards) bruteBest = Math.max(bruteBest, scoreOf(raw, count, config));
+        return;
+      }
+      visit(index + 1, remaining, raw, count);
+      if (remaining >= cards[index].price && count < 9) visit(index + 1, remaining - cards[index].price, raw + cards[index].points, count + 1);
+    };
+    const small = { rows: [market.rows[0].slice(0, 3), market.rows[1].slice(0, 3), market.rows[2].slice(0, 3), market.rows[3].slice(0, 2), market.rows[4].slice(0, 2)] };
+    const smallCards = small.rows.flat();
+    bruteBest = 0;
+    cards.length = 0;
+    cards.push(...smallCards);
+    visit(0, config.startingCurrency, 0, 0);
+    expect(bestAffordableScore(small, config.startingCurrency, config)).toBeCloseTo(bruteBest, 5);
+  });
+
+  it("an experienced player earns about the same on average whatever the basket size (k >= 3)", () => {
+    // Players who see the tiers roughly (small noise) and pick the basket that looks best with exactly k cards.
+    const grid = fullGrid();
+    const totals: Record<number, number> = {};
+    const games = 120;
+    for (let game = 0; game < games; game += 1) {
+      const market = buildMarket(grid, `exp-${game}`, config);
+      const cards = market.rows.flat();
+      for (let count = 3; count <= 7; count += 1) {
+        // exact best raw points with `count` cards under the budget (perfect knowledge is the upper bound of skill)
+        const best = Array.from({ length: count + 1 }, () => Array.from({ length: config.startingCurrency + 1 }, () => -Infinity));
+        best[0][0] = 0;
+        for (const card of cards) {
+          for (let c = count; c >= 1; c -= 1) {
+            for (let spent = config.startingCurrency; spent >= card.price; spent -= 1) {
+              best[c][spent] = Math.max(best[c][spent], best[c - 1][spent - card.price] + card.points);
+            }
+          }
+        }
+        totals[count] = (totals[count] ?? 0) + scoreOf(Math.max(...best[count]), count, config);
+      }
+    }
+    const averages = Object.values(totals).map((total) => total / games);
+    expect(Math.max(...averages) - Math.min(...averages)).toBeLessThan(6);
   });
 });
 

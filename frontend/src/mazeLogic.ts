@@ -62,3 +62,28 @@ export function assignMazeCards(
   });
   return result;
 }
+
+/**
+ * How Maze Run counts combos.
+ * - "adjacent": cards picked directly after each other with the same context form one selection (a combo).
+ * - "forgiving": the contexts chosen during an attempt are tracked, so any card whose context was already chosen
+ *   earlier in the attempt joins that selection (a combo) even when other cards were picked in between.
+ */
+export type ComboMode = "adjacent" | "forgiving";
+
+/** Selections used by a path, given the context of every card on it (in order). */
+export function selectionCount(contexts: string[], mode: ComboMode): number {
+  if (mode === "forgiving") return new Set(contexts).size;
+  return contexts.filter((context, index) => index === 0 || contexts[index - 1] !== context).length;
+}
+
+/** Does picking `next` after the cards with `earlier` contexts continue a combo? */
+export function isComboStep(earlier: string[], next: string, mode: ComboMode): boolean {
+  if (!earlier.length) return false;
+  return mode === "forgiving" ? earlier.includes(next) : earlier[earlier.length - 1] === next;
+}
+
+/** The "COMBO xN" number: how many cards on the path (including the new one) share the new card's context. */
+export function comboSize(earlier: string[], next: string): number {
+  return earlier.filter((context) => context === next).length + 1;
+}

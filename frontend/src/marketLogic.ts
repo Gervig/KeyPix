@@ -9,6 +9,10 @@ export type MarketConfig = {
   minPoolSize: number;
   revealPointsBeforePurchase: boolean;
   highscoresKept: number;
+  /** Fewest cards a purchase must contain. */
+  minCards: number;
+  /** Score multiplier by number of cards: entry 0 is for minCards cards, entry 1 for minCards + 1, ... The last entry applies to every larger basket. */
+  cardMultipliers: readonly number[];
 };
 
 export type MarketCard = {
@@ -174,6 +178,18 @@ export function remainingBudget(
   return config.startingCurrency - spent;
 }
 
+/** Multiplier rewarding bigger baskets (see scripts/marketBalance.ts for how the table is derived). */
+export function cardMultiplier(config: Pick<MarketConfig, "minCards" | "cardMultipliers">, count: number): number {
+  const table = config.cardMultipliers;
+  if (!table.length || count < config.minCards) return 1;
+  return table[Math.min(count - config.minCards, table.length - 1)];
+}
+
+/** Final score of a basket: raw card points times the card-count multiplier, to one decimal. */
+export function scoreOf(raw: number, count: number, config: Pick<MarketConfig, "minCards" | "cardMultipliers">): number {
+  return Math.round(raw * cardMultiplier(config, count) * 10) / 10;
+}
+
 export function totalPoints(
   market: Market,
   selectedKeys: ReadonlySet<string>,
@@ -187,15 +203,39 @@ export function totalPoints(
   return total;
 }
 
-export function bestAffordableScore(market: Market, budget: number): number {
+/**
+ * Best score reachable within `budget`. With a config, the card-count multiplier (and minimum basket size) is taken
+ * into account; without one it is the plain best raw points.
+ */
+export function bestAffordableScore(market: Market, budget: number, config?: Pick<MarketConfig, "minCards" | "cardMultipliers">): number {
   const cards = market.rows.flat();
-  const dp = Array.from({ length: Math.floor(budget) + 1 }, () => 0);
+  const size = Math.floor(budget) + 1;
+  const maxCount = config ? cards.length : 0;
+  if (!config) {
+    const dp = Array.from({ length: size }, () => 0);
+    for (const card of cards) {
+      for (let remaining = dp.length - 1; remaining >= card.price; remaining -= 1) {
+        dp[remaining] = Math.max(dp[remaining], dp[remaining - card.price] + card.points);
+      }
+    }
+    return dp.reduce((best, points) => Math.max(best, points), 0);
+  }
+  // best[count][spent] = most raw points with exactly `count` cards costing at most `spent`
+  const best = Array.from({ length: maxCount + 1 }, (_, count) => Array.from({ length: size }, () => (count === 0 ? 0 : -Infinity)));
   for (const card of cards) {
-    for (let remaining = dp.length - 1; remaining >= card.price; remaining -= 1) {
-      dp[remaining] = Math.max(dp[remaining], dp[remaining - card.price] + card.points);
+    for (let count = maxCount; count >= 1; count -= 1) {
+      for (let spent = size - 1; spent >= card.price; spent -= 1) {
+        const before = best[count - 1][spent - card.price];
+        if (before + card.points > best[count][spent]) best[count][spent] = before + card.points;
+      }
     }
   }
-  return dp.reduce((best, points) => Math.max(best, points), 0);
+  let top = 0;
+  for (let count = Math.max(1, config.minCards); count <= maxCount; count += 1) {
+    const raw = Math.max(...best[count]);
+    if (raw > -Infinity) top = Math.max(top, scoreOf(raw, count, config));
+  }
+  return top;
 }
 
 export function validateMarketConfig(config: MarketConfig, boardSize: number): string[] {
@@ -210,6 +250,14 @@ export function validateMarketConfig(config: MarketConfig, boardSize: number): s
   }
   if (!Number.isInteger(config.cardsPerRow) || config.cardsPerRow <= 0) {
     problems.push("cardsPerRow must be a positive integer.");
+  }
+
+  if (!Number.isInteger(config.minCards) || config.minCards < 1) {
+    problems.push("minCards must be a positive integer.");
+  }
+  if (!Array.isArray(config.cardMultipliers) || config.cardMultipliers.length === 0
+    || config.cardMultipliers.some((value) => !Number.isFinite(value) || value <= 0)) {
+    problems.push("cardMultipliers must be a non-empty list of positive numbers.");
   }
 
   config.rows.forEach((row, index) => {

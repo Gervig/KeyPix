@@ -4,7 +4,7 @@ import "./styles.css";
 import { gameConfig } from "./gameConfig";
 import { composeCardName, useBoard } from "./boardApi";
 import { diamondRows as buildDiamondRows, tierOf } from "./boardLayout";
-import { assignMazeCards } from "./mazeLogic";
+import { assignMazeCards, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
@@ -1027,8 +1027,28 @@ function cardContext(name: string) {
 }
 
 type MazeAttempt = { id: number; positions: number[]; score: number };
-type MazeHighscore = { seed: string; score: number; fog?: boolean };
+type MazeHighscore = { seed: string; score: number; fog?: boolean; forgiving?: boolean };
 type MazeMode = "balanced" | "random";
+
+const COMBO_MODE_HELP = {
+  adjacent: "Adjacent: cards picked directly after each other with the same context make one combo and use one selection.",
+  forgiving: "Forgiving: the contexts you choose during an attempt are tracked. Picking a context you already chose earlier in the attempt continues that combo, even if other cards came in between, and uses no extra selection.",
+} as const;
+
+function ComboModeSwitch({ value, onChange }: { value: ComboMode; onChange: (mode: ComboMode) => void }) {
+  return <div className="combo-mode-switch">
+    <span id="combo-mode-label">Combo mode</span>
+    <div role="group" aria-labelledby="combo-mode-label">
+      {(["adjacent", "forgiving"] as ComboMode[]).map((mode) => (
+        <button key={mode} type="button" className={value === mode ? "active" : ""} aria-pressed={value === mode}
+          title={COMBO_MODE_HELP[mode]} onClick={() => onChange(mode)}>
+          {mode === "adjacent" ? "Adjacent" : "Forgiving"}
+        </button>
+      ))}
+    </div>
+    <small>{COMBO_MODE_HELP[value]}</small>
+  </div>;
+}
 
 function MazeRun({ onBack }: { onBack: () => void }) {
   const [board, setBoard] = useState<BoardData | null>(null);
@@ -1036,6 +1056,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [mazeMode, setMazeMode] = useState<MazeMode | null>(null);
   const [fog, setFog] = useState(false); // Fog of War: only the cards next to your head are visible and you cannot step back.
   const [fogPicking, setFogPicking] = useState(false);
+  const [comboMode, setComboMode] = useState<ComboMode>("adjacent"); // how combos are counted, chosen on the mode screens
   const [revealed, setRevealed] = useState<Set<number>>(new Set()); // cards the player has seen in the fog; they stay revealed
   const [seed, setSeed] = useState(() => String(Math.floor(100000 + Math.random() * 900000)));
   const [gridIndexes, setGridIndexes] = useState<number[]>([]);
@@ -1232,16 +1253,18 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return revealed.has(position) || path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
   }
 
-  function mazeSelectionCount(nextPath = path) {
+  function pathContexts(nextPath: number[]) {
     const contexts: string[] = [];
     nextPath.slice(1).forEach((position) => {
       const sourceIndex = gridIndexes[position];
       const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
-      if (!name) return;
-      const context = cardContext(name);
-      if (contexts[contexts.length - 1] !== context) contexts.push(context);
+      if (name) contexts.push(cardContext(name));
     });
-    return contexts.length;
+    return contexts;
+  }
+
+  function mazeSelectionCount(nextPath = path) {
+    return selectionCount(pathContexts(nextPath), comboMode);
   }
 
   function mazeComboContextCount(nextPath: number[]) {
@@ -1293,18 +1316,11 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!positionIsAdjacent(current, position)) return;
     const nextPath = [...path, position];
     if (mazeSelectionCount(nextPath) > gameConfig.mazeRun.movesPerAttempt) return;
-    const headSource = gridIndexes[current];
     const nextSource = gridIndexes[position];
-    if (headSource >= 0 && nextSource >= 0) {
-      const headContext = cardContext(cells[headSource]);
+    if (nextSource >= 0 && cells[nextSource]) {
       const nextContext = cardContext(cells[nextSource]);
-      if (headContext === nextContext) {
-        const comboCount = nextPath.slice(1).filter((value) => {
-          const sourceIndex = gridIndexes[value];
-          return sourceIndex >= 0 && cardContext(cells[sourceIndex]) === headContext;
-        }).length;
-        playMazeComboEffect(Math.min(6, comboCount));
-      }
+      const earlier = pathContexts(path);
+      if (isComboStep(earlier, nextContext, comboMode)) playMazeComboEffect(Math.min(6, comboSize(earlier, nextContext)));
     }
     setPath(nextPath);
   }
@@ -1325,7 +1341,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (attemptNumber >= gameConfig.mazeRun.attemptsPerSeed) {
       setEnded(true);
       const totalScore = nextAttempts.reduce((sum, attempt) => sum + attempt.score, 0);
-      setMazeHighscores((current) => [...current, { seed, score: totalScore, fog }].sort((a, b) => b.score - a.score).slice(0, 5));
+      setMazeHighscores((current) => [...current, { seed, score: totalScore, fog, forgiving: comboMode === "forgiving" }].sort((a, b) => b.score - a.score).slice(0, 5));
     }
     else setAttemptNumber((current) => current + 1);
   }
@@ -1360,6 +1376,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={() => setFogPicking(false)}>← Modes</button>
     <p className="eyebrow">MAZE RUN · FOG OF WAR</p>
     <h1>Choose <em>the placement.</em></h1>
+    <ComboModeSwitch value={comboMode} onChange={setComboMode} />
     <div className="mode-grid">
       <button type="button" className="mode-card" onClick={() => { setFog(true); setMazeMode("balanced"); }}><span>Tiered</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the start, hidden in the fog.</p></button>
       <button type="button" className="mode-card" onClick={() => { setFog(true); setMazeMode("random"); }}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board, hidden in the fog.</p></button>
@@ -1370,6 +1387,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     <p className="eyebrow">MAZE RUN</p>
     <h1>Choose <em>a mode.</em></h1>
+    <ComboModeSwitch value={comboMode} onChange={setComboMode} />
     <div className="mode-grid maze-mode-grid">
       <button type="button" className="mode-card" onClick={() => { setFog(false); setMazeMode("balanced"); }}><span>Balanced</span><h2>Tier placement</h2><p>Higher-point cards are placed farther from the center start.</p></button>
       <button type="button" className="mode-card" onClick={() => { setFog(false); setMazeMode("random"); }}><span>Random</span><h2>True shuffle</h2><p>Every card is placed randomly across the 9 × 9 board.</p></button>
@@ -1465,6 +1483,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       </div>
       <aside className="maze-side">
         <div className="maze-progress"><span>Selections</span><strong>{mazeSelectionCount()} / {gameConfig.mazeRun.movesPerAttempt}</strong></div>
+        <p className="maze-fog-note">Combo mode: {comboMode === "forgiving" ? "Forgiving" : "Adjacent"}</p>
         {fog && <p className="maze-fog-note">{fogDeadEnd ? "Dead end - submit what you have." : "Fog of War: you only see the cards next to your last pick, and you cannot step back."}</p>}
         <button type="button" className="maze-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt}>
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
@@ -1498,7 +1517,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeHighscores.length === 0
           ? <p className="empty-result">No scores yet.</p>
           : mazeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.seed}-${highscore.score}`}>
-              <span>#{index + 1}</span><strong>{highscore.seed}{highscore.fog ? " · fog" : ""}</strong><b>{highscore.score}</b>
+              <span>#{index + 1}</span><strong>{highscore.seed}{highscore.fog ? " · fog" : ""}{highscore.forgiving ? " · forgiving" : ""}</strong><b>{highscore.score}</b>
             </div>)}
       </aside>
     </div>

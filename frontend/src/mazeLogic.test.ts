@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pointsOf } from "./boardLayout";
 import { seededRandom } from "./random";
-import { assignMazeCards, type MazeCard, type MazeSlot } from "./mazeLogic";
+import { comboSize, isComboStep, selectionCount, assignMazeCards, type MazeCard, type MazeSlot } from "./mazeLogic";
 
 const SIZE = 20;
 const cards: MazeCard[] = Array.from({ length: SIZE * SIZE }, (_, id) => ({
@@ -68,5 +68,38 @@ describe("assignMazeCards", () => {
   it("random mode ignores points", () => {
     const placed = run("5", "random");
     expect(placed.size).toBe(slots.length);
+  });
+});
+
+describe("combo modes", () => {
+  const path = ["A", "B", "A", "A", "C", "B"];
+
+  it("adjacent: only directly repeated contexts share a selection", () => {
+    expect(selectionCount(path, "adjacent")).toBe(5); // A | B | A A | C | B
+    expect(selectionCount([], "adjacent")).toBe(0);
+  });
+
+  it("forgiving: every distinct context chosen in the attempt is one selection", () => {
+    expect(selectionCount(path, "forgiving")).toBe(3); // A, B, C
+    expect(selectionCount(["A", "B", "A", "B", "A"], "forgiving")).toBe(2);
+  });
+
+  it("forgiving never counts more selections than adjacent", () => {
+    for (const list of [["A"], ["A", "A"], ["A", "B", "A"], ["A", "B", "C", "B", "A", "D"]]) {
+      expect(selectionCount(list, "forgiving")).toBeLessThanOrEqual(selectionCount(list, "adjacent"));
+    }
+  });
+
+  it("detects combo steps per mode", () => {
+    expect(isComboStep(["A", "B"], "A", "adjacent")).toBe(false);
+    expect(isComboStep(["A", "B"], "A", "forgiving")).toBe(true);
+    expect(isComboStep(["A", "B"], "B", "adjacent")).toBe(true);
+    expect(isComboStep(["A", "B"], "C", "forgiving")).toBe(false);
+    expect(isComboStep([], "A", "forgiving")).toBe(false);
+  });
+
+  it("combo size counts all cards of the context on the path including the new one", () => {
+    expect(comboSize(["A", "B", "A"], "A")).toBe(3);
+    expect(comboSize(["A"], "B")).toBe(1);
   });
 });

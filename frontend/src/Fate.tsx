@@ -4,6 +4,7 @@ import { createFateGame, deleteFateGame, listFateGames, updateFateGame } from ".
 import {
   canPlayContextualized,
   drawPool,
+  fittingContexts,
   evaluate,
   validateDraft,
   type FateCard,
@@ -35,6 +36,7 @@ export function Fate({ onBack }: { onBack: () => void }) {
   const [gamesError, setGamesError] = useState("");
   const [game, setGame] = useState<FateGame | null>(null);
   const [seed, setSeed] = useState(randomSeed);
+  const [forcedContext, setForcedContext] = useState<string | null>(null); // chosen in the context dropdown
   const [placed, setPlaced] = useState<(string | null)[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
@@ -58,8 +60,8 @@ export function Fate({ onBack }: { onBack: () => void }) {
 
   const slotCount = game?.slots.length ?? 0;
   const pool = useMemo(
-    () => (board && game ? drawPool(board.grid, slotCount, seed || "0", mode) : null),
-    [board, game, slotCount, seed, mode],
+    () => (board && game ? drawPool(board.grid, slotCount, seed || "0", mode, mode === "contextualized" ? forcedContext : null) : null),
+    [board, game, slotCount, seed, mode, forcedContext],
   );
 
   // Only the cards in play need images.
@@ -84,8 +86,9 @@ export function Fate({ onBack }: { onBack: () => void }) {
     return forMode === "random" ? true : canPlayContextualized(board.grid, candidate.slots.length);
   }, [board]);
 
-  function begin(next: FateGame, nextMode: FateMode, nextSeed = randomSeed()) {
+  function begin(next: FateGame, nextMode: FateMode, nextSeed = randomSeed(), context: string | null = null) {
     setGame(next);
+    setForcedContext(context);
     setMode(nextMode);
     setSeed(nextSeed);
     setPlaced(next.slots.map(() => null));
@@ -115,7 +118,7 @@ export function Fate({ onBack }: { onBack: () => void }) {
   }
 
   function newSeed() {
-    if (game) begin(game, mode);
+    if (game) begin(game, mode, randomSeed(), mode === "contextualized" ? forcedContext : null);
   }
 
   function place(slotIndex: number, cardName: string) {
@@ -147,6 +150,9 @@ export function Fate({ onBack }: { onBack: () => void }) {
     });
     setPicked(null);
   }
+
+  const contexts = board && game ? fittingContexts(board.grid, slotCount) : [];
+  const activeContext = mode === "contextualized" ? (pool?.context ?? "") : "";
 
   const allPlaced = placed.length > 0 && placed.every(Boolean);
   const cardByName = new Map((pool?.cards ?? []).map((card) => [card.name, card]));
@@ -220,7 +226,31 @@ export function Fate({ onBack }: { onBack: () => void }) {
             </button>
           ))}
         </div>
-        {pool?.context && <span className="fate-context">Context: <b>{pool.context}</b></span>}
+        <label className="fate-select">
+          <span>Game</span>
+          <select value={game.id} aria-label="Choose a game" onChange={(event) => {
+            const next = (games ?? []).find((candidate) => candidate.id === event.target.value);
+            if (next) begin(next, mode);
+          }}>
+            {(games ?? []).map((candidate) => (
+              <option key={candidate.id} value={candidate.id} disabled={!playable(candidate, mode)}>
+                {candidate.title} ({candidate.slots.length})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="fate-select">
+          <span>Context</span>
+          <select value={activeContext.toLowerCase()} aria-label="Choose a context group" disabled={contexts.length === 0} onChange={(event) => {
+            const chosen = contexts.find((option) => option.context.toLowerCase() === event.target.value);
+            if (chosen) begin(game, "contextualized", randomSeed(), chosen.context);
+          }}>
+            {activeContext === "" && <option value="">{mode === "random" ? "Any (random mode)" : "Choose a context"}</option>}
+            {contexts.map((option) => (
+              <option key={option.context.toLowerCase()} value={option.context.toLowerCase()}>{option.context} ({option.size})</option>
+            ))}
+          </select>
+        </label>
         <button type="button" className="fate-new-game" onClick={newGame}>New game <kbd className="key-hint">Space</kbd></button>
       </div>
 

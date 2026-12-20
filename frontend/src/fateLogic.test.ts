@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canPlayContextualized, contextGroups, contextOf, drawPool, evaluate, snapshotFateCards, validateDraft, type FateCard } from "./fateLogic";
+import { canPlayContextualized, fittingContexts, contextGroups, contextOf, drawPool, evaluate, snapshotFateCards, validateDraft, type FateCard } from "./fateLogic";
 
 const SIZE = 8;
 function boardWith(contexts: number): string[][] {
@@ -63,6 +63,27 @@ describe("drawPool", () => {
     expect(canPlayContextualized(boardWith(30), 3)).toBe(false);
     expect(canPlayContextualized(grid, 3)).toBe(true);
     expect(drawPool(snapshotFateCards(grid).length ? [[""]] : [[""]], 3, "1", "random")).toBeNull();
+  });
+});
+
+describe("choosing a context", () => {
+  const grid = boardWith(3);
+  it("lists only contexts that fit the slot count", () => {
+    const sizes = fittingContexts(grid, 5).map((option) => option.size);
+    expect(sizes.length).toBeGreaterThan(0);
+    expect(sizes.every((size) => size >= 5)).toBe(true);
+    expect(fittingContexts(boardWith(30), 3)).toEqual([]);
+  });
+  it("draws the pool from the chosen context whatever the seed", () => {
+    for (let seed = 0; seed < 20; seed += 1) {
+      const pool = drawPool(grid, 3, String(seed), "contextualized", "ctx2")!;
+      expect(pool.context).toBe("Ctx2");
+      expect(pool.cards.every((c) => contextOf(c.name) === "Ctx2")).toBe(true);
+    }
+  });
+  it("ignores an unknown context and ignores the context in random mode", () => {
+    expect(drawPool(grid, 3, "1", "contextualized", "nope")?.context).toBeTruthy();
+    expect(drawPool(grid, 3, "1", "random", "ctx2")?.context).toBeNull();
   });
 });
 

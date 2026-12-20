@@ -94,7 +94,7 @@ function distinctTierPick(cards: FateCard[], count: number, random: () => number
 }
 
 /** Draws the pool of cards for a round (same seed -> same pool). Returns null if the board cannot supply it. */
-export function drawPool(grid: string[][], count: number, seed: string, mode: FateMode): FatePool | null {
+export function drawPool(grid: string[][], count: number, seed: string, mode: FateMode, context: string | null = null): FatePool | null {
   const cards = snapshotFateCards(grid);
   const random = seededRandom(`fate:${mode}:${count}:${seed}`);
   if (mode === "random") {
@@ -103,8 +103,14 @@ export function drawPool(grid: string[][], count: number, seed: string, mode: Fa
   }
   const groups = contextGroups(cards, count);
   if (!groups.length) return null;
-  const group = groups[Math.floor(random() * groups.length)];
+  const chosen = context ? groups.find((group) => group.context.toLowerCase() === context.toLowerCase()) : undefined;
+  const group = chosen ?? groups[Math.floor(random() * groups.length)];
   return { cards: shuffled(distinctTierPick(group.cards, count, random), random), context: group.context };
+}
+
+/** Context groups that have enough cards for a game with `count` slots, for the context dropdown. */
+export function fittingContexts(grid: string[][], count: number): { context: string; size: number }[] {
+  return contextGroups(snapshotFateCards(grid), count).map((group) => ({ context: group.context, size: group.cards.length }));
 }
 
 /** Can a contextualized game with this many slots be played on this board? */

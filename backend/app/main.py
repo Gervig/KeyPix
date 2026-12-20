@@ -26,12 +26,15 @@ from .cache import ImageCache
 from .config import Settings, get_settings
 from .board import load_board
 from .board_store import BoardStateCorrupt, BoardStore
+from .fate_store import FateLimitReached, FateStorageUnavailable, FateStore, clean_input
 from .models import (
     BoardRenameRequest,
     BoardResponse,
     BoardLayoutRequest,
     BoardTodoRequest,
     ComparisonResult,
+    FateGame,
+    FateGameInput,
     CropRect,
     ImageBatchRequest,
     ImageBatchResponse,
@@ -808,6 +811,66 @@ def create_app(
             raise HTTPException(status_code=404, detail="TODO card not found")
         return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
+
+    # --- "Choose your fate": user-created party-game questions, stored in Redis only -------------------------------
+    def fate_store() -> FateStore:
+        return FateStore(application.state.redis)
+
+    def fate_unavailable() -> HTTPException:
+        return HTTPException(status_code=503, detail="Game storage (Redis) is unavailable")
+
+    def validated(payload: FateGameInput) -> FateGameInput:
+        try:
+            return clean_input(payload)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @application.get("/api/v1/fate/games", response_model=list[FateGame])
+    async def list_fate_games():
+        try:
+            return await fate_store().list_games()
+        except FateStorageUnavailable:
+            raise fate_unavailable()
+
+    @application.get("/api/v1/fate/games/{game_id}", response_model=FateGame)
+    async def get_fate_game(game_id: str):
+        try:
+            game = await fate_store().get(game_id)
+        except FateStorageUnavailable:
+            raise fate_unavailable()
+        if game is None:
+            raise HTTPException(status_code=404, detail="Game not found")
+        return game
+
+    @application.post("/api/v1/fate/games", response_model=FateGame, status_code=201)
+    async def create_fate_game(payload: FateGameInput):
+        validated(payload)
+        try:
+            return await fate_store().create(payload)
+        except FateLimitReached:
+            raise HTTPException(status_code=409, detail="Too many saved games; delete one first")
+        except FateStorageUnavailable:
+            raise fate_unavailable()
+
+    @application.put("/api/v1/fate/games/{game_id}", response_model=FateGame)
+    async def update_fate_game(game_id: str, payload: FateGameInput):
+        validated(payload)
+        try:
+            game = await fate_store().update(game_id, payload)
+        except FateStorageUnavailable:
+            raise fate_unavailable()
+        if game is None:
+            raise HTTPException(status_code=404, detail="Game not found")
+        return game
+
+    @application.delete("/api/v1/fate/games/{game_id}", status_code=204)
+    async def delete_fate_game(game_id: str):
+        try:
+            removed = await fate_store().delete(game_id)
+        except FateStorageUnavailable:
+            raise fate_unavailable()
+        if not removed:
+            raise HTTPException(status_code=404, detail="Game not found")
 
     return application
 

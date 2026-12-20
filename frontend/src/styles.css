@@ -648,7 +648,7 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .fate-new-game .key-hint{color:#111;border-color:#11111166}
 .fate-row-label{font:11px "DM Mono",monospace;color:#969d92;text-transform:uppercase;letter-spacing:.08em;margin:16px 0 8px;display:flex;gap:10px}
 .fate-row-label span{color:#d6f25d}
-.fate-slots,.fate-pool{display:grid;gap:12px;justify-content:start}
+.fate-slots,.fate-pool{display:grid;gap:12px;justify-content:center}
 .fate-slot{background:#171917;border:1px solid #30352e;border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .fate-slot header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .fate-slot header strong{font-size:18px}
@@ -687,3 +687,13 @@ div.fate-slot-body{cursor:default}
 .fate-saved-row strong{display:block}.fate-saved-row span{color:#969d92;font-size:12px}
 .fate-saved-actions{display:flex;gap:6px;flex-shrink:0}
 @media(max-width:860px){.fate-create{grid-template-columns:1fr}.fate-slots,.fate-pool{gap:6px}.fate-card span:not(.fate-slot-empty){font-size:10px}}
+.fate-board{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:18px;align-items:start}
+.fate-cards{grid-column:2;min-width:0}
+.fate-cards .fate-row-label{justify-content:center}
+.fate-side{grid-column:3;position:sticky;top:20px;align-self:start;display:grid;gap:8px;justify-items:start;width:max-content;max-width:190px;margin-top:34px}
+.fate-side .market-purchase{margin:0}
+.fate-count-note{font:11px "DM Mono",monospace;color:#d6f25d}
+.fate-side-secondary{background:#1b1e1b;color:#d6f25d;border:1px solid #42473e;border-radius:6px;padding:8px 12px;cursor:pointer;font:inherit;font-size:12px}
+.fate-result{width:0;min-width:100%;margin:0 0 4px;text-align:center}
+.fate-actions{display:none}
+@media(max-width:1180px){.fate-board{grid-template-columns:minmax(0,1fr)}.fate-cards,.fate-side{grid-column:1}.fate-side{position:sticky;top:auto;bottom:12px;max-width:none;width:auto;justify-items:center;margin:14px auto 0;background:#111211e8;padding:8px 12px;border-radius:8px;z-index:5}}

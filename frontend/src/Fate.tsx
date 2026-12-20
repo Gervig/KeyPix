@@ -227,9 +227,16 @@ export function Fate({ onBack }: { onBack: () => void }) {
       {!pool && board && <div className="market-error"><p className="eyebrow">NOT ENOUGH CARDS</p>
         <strong>The board cannot supply {slotCount} cards for this game. Press New game to try another.</strong></div>}
 
-      {pool && <>
+      {pool && <div className="fate-board">
+        <div className="fate-cards">
+          {submitted && verdicts && <div className="game-end-panel fate-result">
+            <div><p className="eyebrow">RESULT</p><strong>{correctCount}/{slotCount}</strong><span>slots in the right place</span></div>
+            <p>{correctCount === slotCount
+              ? "The tiers agree with you on every slot."
+              : "Underneath: the same slots filled the way the tiers would order them. The best card goes to slot #1."}</p>
+          </div>}
         <div className="fate-row-label">Your choices</div>
-        <div className="fate-slots" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 240px))` }}>
+        <div className="fate-slots" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 190px))` }}>
           {game.slots.map((slot, index) => {
             const card = placed[index] ? cardByName.get(placed[index] as string) : undefined;
             const verdict = verdicts?.[index];
@@ -253,9 +260,10 @@ export function Fate({ onBack }: { onBack: () => void }) {
           })}
         </div>
 
-        {!submitted && <>
+
+          {!submitted && <>
           <div className="fate-row-label">Cards <span>{placed.filter(Boolean).length}/{slotCount} placed</span></div>
-          <div className="fate-pool" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 240px))` }}>
+          <div className="fate-pool" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 190px))` }}>
             {pool.cards.map((card) => {
               const used = placed.includes(card.name);
               return used
@@ -273,25 +281,11 @@ export function Fate({ onBack }: { onBack: () => void }) {
                   </button>;
             })}
           </div>
-          <div className="fate-actions">
-            <button type="button" className="market-purchase" disabled={!allPlaced} onClick={() => setSubmitted(true)}>Lock in my fate</button>
-            <span className="fate-hint">Pick a card, then a slot, or drag it across.</span>
-          </div>
-        </>}
+          </>}
 
-        {submitted && verdicts && <>
-          <div className="game-end-panel fate-result">
-            <div><p className="eyebrow">RESULT</p><strong>{correctCount}/{slotCount}</strong><span>slots in the right place</span></div>
-            <p>{correctCount === slotCount
-              ? "The tiers agree with you on every slot."
-              : "Below, the same slots filled the way the tiers would order them: the best card goes to slot #1."}</p>
-            <div className="market-end-actions">
-              <button type="button" onClick={newGame}>New game <kbd className="key-hint">Space</kbd></button>
-              <button type="button" onClick={newSeed}>New cards, same question</button>
-            </div>
-          </div>
+          {submitted && verdicts && <>
           <div className="fate-row-label">Ideal order by tier</div>
-          <div className="fate-slots ideal" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 240px))` }}>
+          <div className="fate-slots ideal" style={{ gridTemplateColumns: `repeat(${slotCount}, minmax(0, 190px))` }}>
             {game.slots.map((slot, index) => {
               const verdict = verdicts[index];
               return <div key={index} className={`fate-slot filled ${verdict.correct ? "right" : "wrong"}`}>
@@ -302,8 +296,19 @@ export function Fate({ onBack }: { onBack: () => void }) {
               </div>;
             })}
           </div>
-        </>}
-      </>}
+          </>}
+        </div>
+        <aside className="fate-side">
+          {!submitted ? <>
+            <button type="button" className="market-purchase" disabled={!allPlaced} onClick={() => setSubmitted(true)}>Lock in my fate</button>
+            <span className="fate-count-note">{placed.filter(Boolean).length}/{slotCount} placed</span>
+            <span className="fate-hint">Pick a card, then a slot, or drag it across.</span>
+          </> : <>
+            <button type="button" className="market-purchase" onClick={newGame}>New game <kbd className="key-hint">Space</kbd></button>
+            <button type="button" className="fate-side-secondary" onClick={newSeed}>New cards, same question</button>
+          </>}
+        </aside>
+      </div>}
     </>}
 
     {view === "create" && <CreatePanel games={games ?? []} onSaved={loadGames} onPlay={(next) => begin(next, "random")} />}

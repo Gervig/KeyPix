@@ -66,6 +66,24 @@ describe("drawPool", () => {
   });
 });
 
+describe("duplicate names on the board", () => {
+  it("never put the same card in a pool twice", () => {
+    const grid = boardWith(3);
+    // the same name listed again in several other slots (different tiers)
+    grid[0][0] = "Dup (Ctx0)"; grid[3][3] = "Dup (Ctx0)"; grid[5][1] = "dup (ctx0)"; grid[1][6] = "Dup (Ctx0)";
+    for (const mode of ["random", "contextualized"] as const) {
+      for (let seed = 0; seed < 300; seed += 1) {
+        const pool = drawPool(grid, 5, String(seed), mode);
+        if (!pool) continue;
+        const names = pool.cards.map((card) => card.name.toLowerCase());
+        expect(new Set(names).size).toBe(names.length);
+      }
+    }
+    const cards = snapshotFateCards(grid).filter((card) => card.name.toLowerCase() === "dup (ctx0)");
+    expect(cards).toHaveLength(1);
+  });
+});
+
 describe("evaluate", () => {
   const best = card("Best", 39);
   const mid = card("Mid", 20);

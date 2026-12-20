@@ -23,7 +23,14 @@ export function snapshotFateCards(grid: string[][]): FateCard[] {
       if (name) cards.push({ name, row, col, tier: tierOf(row, col, size), points: pointsOf(row, col, size) });
     }
   }
-  return cards.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.row - b.row || a.col - b.col));
+  // A card must never be in a pool twice, even if the board lists a name more than once (keep its best slot).
+  const best = new Map<string, FateCard>();
+  for (const card of cards) {
+    const key = card.name.trim().toLowerCase();
+    const known = best.get(key);
+    if (!known || card.tier < known.tier) best.set(key, card);
+  }
+  return [...best.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.row - b.row || a.col - b.col));
 }
 
 /** Context groups (case-insensitive) that hold at least `minSize` cards, in a stable order. */

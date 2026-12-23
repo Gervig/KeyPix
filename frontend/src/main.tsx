@@ -4,7 +4,7 @@ import "./styles.css";
 import { gameConfig } from "./gameConfig";
 import { composeCardName, useBoard } from "./boardApi";
 import { diamondRows as buildDiamondRows, tierOf } from "./boardLayout";
-import { assignMazeCards, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
+import { adjacentComboCells, assignMazeCards, comboColor, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
@@ -1068,6 +1068,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [attemptNumber, setAttemptNumber] = useState(1);
   const [ended, setEnded] = useState(false);
   const [mazeRevealAll, setMazeRevealAll] = useState(false); // Fog of War, finished game: show the whole maze
+  const [mazeShowCombos, setMazeShowCombos] = useState(false); // finished game, Adjacent combo mode: highlight the adjacent combos on the board
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
   const [mazeZoom, setMazeZoom] = useState(1);
   const [mazeDragging, setMazeDragging] = useState(false);
@@ -1210,7 +1211,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     });
   }, [path, fog]);
 
-  useEffect(() => { if (!ended) setMazeRevealAll(false); }, [ended]);
+  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); } }, [ended]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1367,6 +1368,12 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     setUsedPositions(new Set());
   }
 
+  // Combo reveal: clusters of touching same-context cards among the cards the player may see (all of them after "Reveal maze").
+  const canRevealCombos = ended && comboMode === "adjacent";
+  const comboContextAt = gridIndexes.map((sourceIndex, position) => position === center || sourceIndex < 0 || !cells[sourceIndex] ? "" : cardContext(cells[sourceIndex]));
+  const comboContextOrder = Array.from(new Set(comboContextAt.filter(Boolean))).sort();
+  const revealedCombos = canRevealCombos && mazeShowCombos ? adjacentComboCells(comboContextAt, size, fogVisible) : new Map<number, string>();
+
   // Space: submit the current attempt while playing, start a new game (new seed) once finished.
   // In the fog there is no undo, so a dead end (no legal card left to step on) may be submitted as it is.
   const fogDeadEnd = fog && !ended && board !== null && !Array.from({ length: size * size }, (_, position) => position).some((position) =>
@@ -1428,6 +1435,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           <div className="maze-fs-actions">
             {ended
               ? <>
+                {canRevealCombos && <button type="button" className="maze-fs-action" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
                 {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
                 <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
               </>
@@ -1475,13 +1483,15 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               || (existingPathCard && !isUsed)
               || (!isUsed && positionIsAdjacent(path[path.length - 1], position) && mazeSelectionCount(nextPath) <= gameConfig.mazeRun.movesPerAttempt);
             const hidden = !fogVisible(position);
+            const comboContext = revealedCombos.get(position);
             const disabled = fog
               ? position === center || existingPathCard || isUsed || !canMove
               : position !== center && (!canMove || isUsed);
             return <button
               type="button"
               key={position}
-              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""} ${hidden ? "fogged" : ""} ${fog && !disabled ? "fog-reachable" : ""}`}
+              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""} ${hidden ? "fogged" : ""} ${fog && !disabled ? "fog-reachable" : ""} ${comboContext ? "combo-hl" : ""}`}
+              style={comboContext ? { "--combo-color": comboColor(comboContextOrder.indexOf(comboContext)) } as React.CSSProperties : undefined}
               disabled={disabled}
               aria-label={hidden ? "Hidden card" : undefined}
               onClick={() => selectMazeCard(position)}
@@ -1501,6 +1511,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         <button type="button" className="maze-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt}>
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
+        {canRevealCombos && <button type="button" className="maze-submit" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);

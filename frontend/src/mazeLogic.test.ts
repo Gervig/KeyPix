@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pointsOf } from "./boardLayout";
 import { seededRandom } from "./random";
-import { comboSize, isComboStep, selectionCount, assignMazeCards, type MazeCard, type MazeSlot } from "./mazeLogic";
+import { adjacentComboCells, comboColor, comboSize, isComboStep, selectionCount, assignMazeCards, type MazeCard, type MazeSlot } from "./mazeLogic";
 
 const SIZE = 20;
 const cards: MazeCard[] = Array.from({ length: SIZE * SIZE }, (_, id) => ({
@@ -101,5 +101,28 @@ describe("combo modes", () => {
   it("combo size counts all cards of the context on the path including the new one", () => {
     expect(comboSize(["A", "B", "A"], "A")).toBe(3);
     expect(comboSize(["A"], "B")).toBe(1);
+  });
+});
+
+describe("adjacent combo reveal", () => {
+  // 3x3: A A B / C B B / C C A
+  const contexts = ["A", "A", "B", "C", "B", "B", "C", "C", "A"];
+  it("marks only touching same-context cards, diagonals included", () => {
+    const cells = adjacentComboCells(contexts, 3, () => true);
+    expect([...cells.keys()].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(cells.get(8)).toBeUndefined();
+  });
+  it("only looks at visible cards", () => {
+    const cells = adjacentComboCells(contexts, 3, (position) => position !== 1 && position !== 4);
+    expect(cells.has(0)).toBe(false);
+    expect(cells.has(2)).toBe(true); // B at 2 still touches B at 5
+    expect(cells.has(3)).toBe(true);
+  });
+  it("ignores empty cells", () => {
+    expect(adjacentComboCells(["", "", "", ""], 2, () => true).size).toBe(0);
+  });
+  it("gives different contexts different colours", () => {
+    const colours = new Set(Array.from({ length: 24 }, (_, index) => comboColor(index)));
+    expect(colours.size).toBe(24);
   });
 });

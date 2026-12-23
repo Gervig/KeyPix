@@ -1067,6 +1067,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [mazeComboEffect, setMazeComboEffect] = useState<{ key: number; count: number } | null>(null);
   const [attemptNumber, setAttemptNumber] = useState(1);
   const [ended, setEnded] = useState(false);
+  const [mazeRevealAll, setMazeRevealAll] = useState(false); // Fog of War, finished game: show the whole maze
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
   const [mazeZoom, setMazeZoom] = useState(1);
   const [mazeDragging, setMazeDragging] = useState(false);
@@ -1209,8 +1210,15 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     });
   }, [path, fog]);
 
+  useEffect(() => { if (!ended) setMazeRevealAll(false); }, [ended]);
+
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
+  }
+
+  function attemptColor(index: number) {
+    const colors = gameConfig.mazeRun.attemptColors;
+    return colors[index % colors.length];
   }
 
   function startMazeDrag(event: React.MouseEvent<HTMLDivElement>) {
@@ -1250,6 +1258,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
   function fogVisible(position: number) {
     if (!fog || position === center) return true;
+    if (ended && mazeRevealAll) return true;
     return revealed.has(position) || path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
   }
 
@@ -1413,19 +1422,19 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
             <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
-            <button
-              type="button"
-              className="maze-fullscreen-submit"
-              disabled={!mazeCanSubmit}
-              onClick={submitMazeAttempt}
-              aria-label="Submit attempt"
-              title="Submit attempt"
-            >
-              ✓
-            </button>
             <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>
+        {mazeFullscreen && <div className="maze-fs-actions">
+          {ended
+            ? <>
+              {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
+              <button type="button" className="maze-fs-action primary" onClick={newMazeGame}>New game ↻</button>
+            </>
+            : <button type="button" className="maze-fs-action primary" disabled={!mazeCanSubmit} onClick={submitMazeAttempt} aria-label="Submit attempt" title="Submit attempt">
+              {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} ✓
+            </button>}
+        </div>}
         {mazeFullscreen && <div className="maze-fs-stats" aria-label="Selections and attempt">
           <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
           <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
@@ -1441,6 +1450,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           style={mazeFullscreen ? { transform: `translate(${mazePan.x}px, ${mazePan.y}px) scale(${mazeZoom})`, transformOrigin: "center" } : undefined}
         >
           <svg className="maze-lines" viewBox="0 0 900 900" preserveAspectRatio="none" aria-hidden="true">
+            {attempts.map((attempt, attemptIndex) => {
+              const points = [center, ...attempt.positions].map((position) => `${position % size * 100 + 50},${Math.floor(position / size) * 100 + 50}`).join(" ");
+              return <polyline key={attempt.id} className="maze-attempt-line" points={points} stroke={attemptColor(attemptIndex)} strokeOpacity={gameConfig.mazeRun.attemptLineOpacity} />;
+            })}
             {path.slice(1).map((position, index) => {
               const from = path[index];
               const x1 = (from % size * 100) + 50;
@@ -1488,6 +1501,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         <button type="button" className="maze-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt}>
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
+        {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);
           setAttempts([]);
@@ -1502,7 +1516,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <div className="maze-results">
       <section>
         <p className="eyebrow">ATTEMPTS</p>
-        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt) => <article className="maze-attempt-row" key={attempt.id}>
+        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt, attemptIndex) => <article className="maze-attempt-row" key={attempt.id} style={{ borderLeftColor: attemptColor(attemptIndex) }}>
           <strong>{attempt.score}</strong>
           <div>{attempt.positions.map((position) => {
             const sourceIndex = gridIndexes[position];

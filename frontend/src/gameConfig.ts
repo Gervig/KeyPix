@@ -10,6 +10,8 @@ export const gameConfig = {
     gridSize: 9,
     movesPerAttempt: 5,
     attemptsPerSeed: 4,
+    attemptColors: ["#4363d8", "#e6194B", "#ffe119", "#3cb44b"], // Line colour of finished attempt 1, 2, 3, ... (repeats if there are more attempts than colours).
+    attemptLineOpacity: 0.45, // 0-1: how faint the finished attempt lines are drawn over the cards.
   },
   market: {
     startingCurrency: 1000, // Starting fake-currency wallet.

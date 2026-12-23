@@ -1313,7 +1313,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!pinTool || position === center || !fogVisible(position)) return;
     setPins((current) => {
       const next = new Map(current);
-      if (pinTool === "pin") next.set(position, pinColour);
+      if (pinTool === "pin") { if (next.get(position) === pinColour) next.delete(position); else next.set(position, pinColour); } // same colour again toggles the pin off
       else if (pinTool === "edit") { if (next.has(position)) next.set(position, editColour); }
       else next.delete(position);
       return next;

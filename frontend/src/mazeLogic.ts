@@ -87,3 +87,33 @@ export function isComboStep(earlier: string[], next: string, mode: ComboMode): b
 export function comboSize(earlier: string[], next: string): number {
   return earlier.filter((context) => context === next).length + 1;
 }
+
+/** Cards on the board that sit in an adjacent cluster (2+ touching cards, diagonals included) of the same context.
+ *  `contexts[position]` is the card's context ("" for the start or an empty cell); `visible` limits the search to cards the player may see. */
+export function adjacentComboCells(contexts: string[], size: number, visible: (position: number) => boolean): Map<number, string> {
+  const result = new Map<number, string>();
+  for (let position = 0; position < contexts.length; position += 1) {
+    const context = contexts[position];
+    if (!context || !visible(position)) continue;
+    const row = Math.floor(position / size);
+    const column = position % size;
+    for (let dr = -1; dr <= 1; dr += 1) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        if (!dr && !dc) continue;
+        const nr = row + dr;
+        const nc = column + dc;
+        if (nr < 0 || nc < 0 || nr >= size || nc >= size) continue;
+        const other = nr * size + nc;
+        if (contexts[other] === context && visible(other)) result.set(position, context);
+      }
+    }
+  }
+  return result;
+}
+
+/** A distinct, stable colour for the n-th context: hues step by the golden angle, lightness alternates so neighbours stay apart. */
+export function comboColor(index: number): string {
+  const hue = Math.round((index * 137.508) % 360);
+  const lightness = index % 2 === 0 ? 58 : 68;
+  return `hsl(${hue} 90% ${lightness}%)`;
+}

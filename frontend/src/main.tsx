@@ -1,10 +1,11 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { Fragment, StrictMode, Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
 import { composeCardName, useBoard } from "./boardApi";
 import { diamondRows as buildDiamondRows, tierOf } from "./boardLayout";
-import { assignMazeCards, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
+import { adjacentComboCells, assignMazeCards, comboColor, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { EditBoardPage } from "./EditBoardPage";
@@ -1050,6 +1051,23 @@ function ComboModeSwitch({ value, onChange }: { value: ComboMode; onChange: (mod
   </div>;
 }
 
+type PinTool = "pin" | "edit" | "erase";
+const PIN_ICON_PATHS = {
+  pin: <><path d="M12 2a6.2 6.2 0 0 0-6.2 6.2c0 4.6 6.2 11.8 6.2 11.8s6.2-7.200 6.2-11.800A6.200 6.200 0 0 0 12 2z" /><circle cx="12" cy="8.200" r="2.300" fill="#111" stroke="none" /></>,
+  brush: <><path d="M18.400 2.400a2.100 2.100 0 0 1 3 3L12.300 14.600 9.400 11.700z" /><path d="M8.600 12.500C6 12.500 4.500 14.200 4.500 16.200c0 1.400-.8 2.400-2.100 3 3.500 1.300 8.300.5 9.100-3.200.3-1.400-.8-3.500-2.900-3.500z" /></>,
+  eraser: <><path d="M14.800 3.600a1.800 1.800 0 0 1 2.500 0l3.600 3.600a1.800 1.800 0 0 1 0 2.500L11.300 19.400H6.200l-2.600-2.600a1.800 1.800 0 0 1 0-2.500z" /><path d="M8.800 9.600l5.600 5.600" stroke="#111" strokeWidth="1.600" fill="none" /></>,
+};
+function PinGlyph({ kind, colour, stroke = "none" }: { kind: keyof typeof PIN_ICON_PATHS; colour: string; stroke?: string }) {
+  return <svg viewBox="0 0 24 24" fill={colour} stroke={stroke} strokeWidth="1.100" strokeLinejoin="round" aria-hidden="true">{PIN_ICON_PATHS[kind]}</svg>;
+}
+// Cursor image (32px) with the hotspot at the tip of the pin / brush / eraser.
+function pinCursor(tool: PinTool, colour: string) {
+  const kind = tool === "pin" ? "pin" : tool === "edit" ? "brush" : "eraser";
+  const body = renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill={colour} stroke="#111" strokeWidth="1.100" strokeLinejoin="round">{PIN_ICON_PATHS[kind]}</svg>);
+  const hotspot = tool === "pin" ? "16 28" : tool === "edit" ? "4 28" : "6 26";
+  return `url("data:image/svg+xml;utf8,${encodeURIComponent(body)}") ${hotspot}, crosshair`;
+}
+
 function MazeRun({ onBack }: { onBack: () => void }) {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
@@ -1067,6 +1085,16 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [mazeComboEffect, setMazeComboEffect] = useState<{ key: number; count: number } | null>(null);
   const [attemptNumber, setAttemptNumber] = useState(1);
   const [ended, setEnded] = useState(false);
+  const [mazeRevealAll, setMazeRevealAll] = useState(false); // Fog of War, finished game: show the whole maze
+  const pinColours = gameConfig.mazeRun.attemptColors;
+  const [pins, setPins] = useState<Map<number, number>>(new Map()); // card position -> index in the attempt colours
+  const [pinTool, setPinTool] = useState<PinTool | null>(null);
+  const [pinColour, setPinColour] = useState(0);
+  const [editColour, setEditColour] = useState(0);
+  const [pinsVisible, setPinsVisible] = useState(true);
+  const pinToolRef = useRef<PinTool | null>(null);
+  pinToolRef.current = pinTool;
+  const [mazeShowCombos, setMazeShowCombos] = useState(false); // finished game, Adjacent combo mode: highlight the adjacent combos on the board
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
   const [mazeZoom, setMazeZoom] = useState(1);
   const [mazeDragging, setMazeDragging] = useState(false);
@@ -1085,6 +1113,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     if (!mazeFullscreen) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        if (pinToolRef.current) return; // Esc first leaves the pin mode
         setMazeFullscreen(false);
         setMazePan({ x: 0, y: 0 });
         setMazeDragging(false);
@@ -1195,6 +1224,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     setAttempts([]);
     setAttemptNumber(1);
     setEnded(false);
+    setPins(new Map());
   }, [board, seed, mazeMode]);
 
   useEffect(() => {
@@ -1209,8 +1239,28 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     });
   }, [path, fog]);
 
+  // Esc, or a click anywhere except on a card / the pin buttons, leaves the pin mode.
+  useEffect(() => {
+    if (!pinTool) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") { event.stopPropagation(); setPinTool(null); } }; // capture phase: Esc only leaves the pin mode, it does not also close the fullscreen view
+    const onDown = (event: MouseEvent) => {
+      if (event.target instanceof Element && event.target.closest(".maze-card, .maze-pin-toolbar")) return;
+      setPinTool(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("mousedown", onDown);
+    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onDown); };
+  }, [pinTool]);
+
+  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); } }, [ended]);
+
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
+  }
+
+  function attemptColor(index: number) {
+    const colors = gameConfig.mazeRun.attemptColors;
+    return colors[index % colors.length];
   }
 
   function startMazeDrag(event: React.MouseEvent<HTMLDivElement>) {
@@ -1250,7 +1300,24 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
   function fogVisible(position: number) {
     if (!fog || position === center) return true;
+    if (ended && mazeRevealAll) return true;
     return revealed.has(position) || path.includes(position) || usedPositions.has(position) || positionIsAdjacent(path[path.length - 1], position);
+  }
+
+  function toggleTool(tool: PinTool) {
+    setPinTool((current) => current === tool ? null : tool);
+    setPinsVisible(true);
+  }
+
+  function applyPin(position: number) {
+    if (!pinTool || position === center || !fogVisible(position)) return;
+    setPins((current) => {
+      const next = new Map(current);
+      if (pinTool === "pin") { if (next.get(position) === pinColour) next.delete(position); else next.set(position, pinColour); } // same colour again toggles the pin off
+      else if (pinTool === "edit") { if (next.has(position)) next.set(position, editColour); }
+      else next.delete(position);
+      return next;
+    });
   }
 
   function pathContexts(nextPath: number[]) {
@@ -1358,6 +1425,12 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     setUsedPositions(new Set());
   }
 
+  // Combo reveal: clusters of touching same-context cards among the cards the player may see (all of them after "Reveal maze").
+  const canRevealCombos = ended && comboMode === "adjacent";
+  const comboContextAt = gridIndexes.map((sourceIndex, position) => position === center || sourceIndex < 0 || !cells[sourceIndex] ? "" : cardContext(cells[sourceIndex]));
+  const comboContextOrder = Array.from(new Set(comboContextAt.filter(Boolean))).sort();
+  const revealedCombos = canRevealCombos && mazeShowCombos ? adjacentComboCells(comboContextAt, size, fogVisible) : new Map<number, string>();
+
   // Space: submit the current attempt while playing, start a new game (new seed) once finished.
   // In the fog there is no undo, so a dead end (no legal card left to step on) may be submitted as it is.
   const fogDeadEnd = fog && !ended && board !== null && !Array.from({ length: size * size }, (_, position) => position).some((position) =>
@@ -1395,6 +1468,33 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     </div>
   </section>;
 
+  const pinToolbar = <div className="maze-pin-toolbar" role="toolbar" aria-label="Pins">
+    <div className="maze-pin-slot">
+      <button type="button" className={`maze-pin-btn ${pinTool === "pin" ? "active" : ""}`} aria-pressed={pinTool === "pin"} aria-label="Place pins" title="Place pins" onClick={() => toggleTool("pin")}><PinGlyph kind="pin" colour={pinColours[pinColour]} stroke="#111" /></button>
+      {pinTool === "pin" && <button type="button" className="maze-pin-dot" style={{ background: pinColours[pinColour] }} aria-label="Change pin colour" title="Change pin colour" onClick={() => setPinColour((current) => (current + 1) % pinColours.length)} />}
+    </div>
+    <div className="maze-pin-slot">
+      <button type="button" className={`maze-pin-btn ${pinTool === "edit" ? "active" : ""}`} aria-pressed={pinTool === "edit"} aria-label="Recolour pins" title="Recolour pins" onClick={() => toggleTool("edit")}><PinGlyph kind="brush" colour={pinColours[editColour]} stroke="#111" /></button>
+      {pinTool === "edit" && <button type="button" className="maze-pin-dot" style={{ background: pinColours[editColour] }} aria-label="Change recolour colour" title="Change recolour colour" onClick={() => setEditColour((current) => (current + 1) % pinColours.length)} />}
+    </div>
+    <div className="maze-pin-slot">
+      <button type="button" className={`maze-pin-btn ${pinTool === "erase" ? "active" : ""}`} aria-pressed={pinTool === "erase"} aria-label="Erase pins" title="Erase pins" onClick={() => toggleTool("erase")}><PinGlyph kind="eraser" colour="#d6f25d" stroke="#111" /></button>
+    </div>
+    <div className="maze-pin-slot">
+      <button type="button" className="maze-pin-btn" aria-pressed={pinsVisible} aria-label={pinsVisible ? "Hide pins" : "Show pins"} title={pinsVisible ? "Hide pins" : "Show pins"} onClick={() => setPinsVisible((current) => !current)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#d6f25d" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+          {!pinsVisible && <path d="M3 3l18 18" />}
+        </svg>
+      </button>
+    </div>
+    <div className="maze-pin-slot">
+      <button type="button" className="maze-pin-btn" disabled={pins.size === 0} aria-label="Delete all pins" title="Delete all pins" onClick={() => setPins(new Map())}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="#ff4d4f" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>
+      </button>
+    </div>
+  </div>;
+
   return <section className="maze-page">
     <button type="button" className="back-button" onClick={onBack}>← All games</button>
     {mazeComboEffect && <div key={mazeComboEffect.key} className={`combo-effect combo-effect-${Math.min(mazeComboEffect.count, 6)}`}>COMBO x{mazeComboEffect.count}</div>}
@@ -1407,40 +1507,49 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         <div className="maze-seed-bar">
           <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
           <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
-          <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
+          {!mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>}
           {mazeFullscreen && <>
             <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
             <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
-            <button
-              type="button"
-              className="maze-fullscreen-submit"
-              disabled={!mazeCanSubmit}
-              onClick={submitMazeAttempt}
-              aria-label="Submit attempt"
-              title="Submit attempt"
-            >
-              ✓
-            </button>
-            <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>
-        {mazeFullscreen && <div className="maze-fs-stats" aria-label="Selections and attempt">
-          <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
-          <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+        {mazeFullscreen && <div className="maze-fs-topright">
+          <div className="maze-fs-actions">
+            {ended
+              ? <>
+                {canRevealCombos && <button type="button" className="maze-fs-action" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
+                {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
+                <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
+              </>
+              : <button type="button" className="maze-fs-action primary maze-fullscreen-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt} aria-label="Submit attempt" title="Submit attempt">✓</button>}
+            <button type="button" className="maze-fs-action maze-fs-close" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board" title="Exit fullscreen">×</button>
+          </div>
+          <div className="maze-fs-stats" aria-label="Selections and attempt">
+            <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
+            <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+          </div>
+          {pinToolbar}
         </div>}
         <div
           ref={mazeViewportRef}
-          className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""}`}
+          className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
           onMouseDown={startMazeDrag}
           onMouseMove={moveMazeDrag}
           onMouseUp={stopMazeDrag}
           onMouseLeave={stopMazeDrag}
           onContextMenu={(event) => event.preventDefault()}
-          style={mazeFullscreen ? { transform: `translate(${mazePan.x}px, ${mazePan.y}px) scale(${mazeZoom})`, transformOrigin: "center" } : undefined}
+          style={{
+            ...(mazeFullscreen ? { transform: `translate(${mazePan.x}px, ${mazePan.y}px) scale(${mazeZoom})`, transformOrigin: "center" } : {}),
+            ...(pinTool ? { "--pin-cursor": pinCursor(pinTool, pinTool === "pin" ? pinColours[pinColour] : pinTool === "edit" ? pinColours[editColour] : "#d6f25d") } : {}),
+          } as React.CSSProperties}
         >
           <svg className="maze-lines" viewBox="0 0 900 900" preserveAspectRatio="none" aria-hidden="true">
+            {attempts.map((attempt, attemptIndex) => {
+              const points = [center, ...attempt.positions].map((position) => `${position % size * 100 + 50},${Math.floor(position / size) * 100 + 50}`).join(" ");
+              return <polyline key={attempt.id} className="maze-attempt-line" points={points} stroke={attemptColor(attemptIndex)} strokeOpacity={gameConfig.mazeRun.attemptLineOpacity} />;
+            })}
             {path.slice(1).map((position, index) => {
               const from = path[index];
               const x1 = (from % size * 100) + 50;
@@ -1462,32 +1571,38 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               || (existingPathCard && !isUsed)
               || (!isUsed && positionIsAdjacent(path[path.length - 1], position) && mazeSelectionCount(nextPath) <= gameConfig.mazeRun.movesPerAttempt);
             const hidden = !fogVisible(position);
+            const comboContext = revealedCombos.get(position);
             const disabled = fog
               ? position === center || existingPathCard || isUsed || !canMove
               : position !== center && (!canMove || isUsed);
             return <button
               type="button"
               key={position}
-              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""} ${hidden ? "fogged" : ""} ${fog && !disabled ? "fog-reachable" : ""}`}
-              disabled={disabled}
+              className={`maze-card ${position === center ? "start" : ""} ${isUsed ? "used" : ""} ${path.includes(position) ? "path" : ""} ${isCurrent ? "current" : ""} ${hidden ? "fogged" : ""} ${fog && !disabled ? "fog-reachable" : ""} ${comboContext ? "combo-hl" : ""}`}
+              style={comboContext ? { "--combo-color": comboColor(comboContextOrder.indexOf(comboContext)) } as React.CSSProperties : undefined}
+              disabled={pinTool ? false : disabled}
               aria-label={hidden ? "Hidden card" : undefined}
-              onClick={() => selectMazeCard(position)}
+              onClick={() => pinTool ? applyPin(position) : selectMazeCard(position)}
             >
               {hidden ? null : position === center
                 ? <span className="maze-start">START</span>
                 : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
               {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
+              {pinsVisible && !hidden && pins.has(position) && <span className="maze-pin"><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>}
             </button>;
           })}
         </div>
       </div>
       <aside className="maze-side">
         <div className="maze-progress"><span>Selections</span><strong>{mazeSelectionCount()} / {gameConfig.mazeRun.movesPerAttempt}</strong></div>
+        {!mazeFullscreen && pinToolbar}
         <p className="maze-fog-note">Combo mode: {comboMode === "forgiving" ? "Forgiving" : "Adjacent"}</p>
         {fog && <p className="maze-fog-note">{fogDeadEnd ? "Dead end - submit what you have." : "Fog of War: you only see the cards next to your last pick, and you cannot step back."}</p>}
         <button type="button" className="maze-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt}>
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
+        {canRevealCombos && <button type="button" className="maze-submit" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
+        {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);
           setAttempts([]);
@@ -1502,7 +1617,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <div className="maze-results">
       <section>
         <p className="eyebrow">ATTEMPTS</p>
-        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt) => <article className="maze-attempt-row" key={attempt.id}>
+        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt, attemptIndex) => <article className="maze-attempt-row" key={attempt.id} style={{ borderLeftColor: attemptColor(attemptIndex) }}>
           <strong>{attempt.score}</strong>
           <div>{attempt.positions.map((position) => {
             const sourceIndex = gridIndexes[position];

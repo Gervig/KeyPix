@@ -720,3 +720,15 @@ div.fate-slot-body{cursor:default}
 @keyframes comboShimmer{from{background-position:130% 0}to{background-position:-130% 0}}
 @keyframes comboPulse{0%,100%{border-color:color-mix(in srgb,var(--combo-color) 55%,transparent)}50%{border-color:var(--combo-color)}}
 @media(prefers-reduced-motion:reduce){.maze-card.combo-hl::after{animation:none}}
+
+.maze-pin-toolbar{display:flex;align-items:flex-start;gap:4px}
+.maze-pin-slot{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:30px}
+.maze-pin-btn{width:30px;height:30px;padding:5px;border:1px solid #4a5145;border-radius:5px;background:#20231f;cursor:pointer;display:grid;place-items:center}
+.maze-pin-btn svg{width:100%;height:100%}
+.maze-pin-btn.active{border-color:#d6f25d;box-shadow:0 0 0 1px #d6f25d,0 0 10px #d6f25d55;background:#2b3026}
+.maze-pin-btn:disabled{opacity:.35;cursor:not-allowed}
+.maze-pin-dot{width:18px;height:18px;border-radius:50%;border:2px solid #fff8;cursor:pointer;padding:0}
+.maze-board.pin-tool .maze-card,.maze-board.pin-tool .maze-card:disabled{cursor:var(--pin-cursor,crosshair)}
+.maze-pin{position:absolute;top:2px;right:2px;width:24px;height:24px;z-index:3;pointer-events:none;filter:drop-shadow(0 1px 3px #000c)}
+.maze-pin svg{width:100%;height:100%;display:block}
+.maze-fs-topright .maze-pin-toolbar{justify-content:flex-end;padding:6px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}

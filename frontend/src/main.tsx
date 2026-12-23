@@ -1416,28 +1416,28 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         <div className="maze-seed-bar">
           <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
           <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
-          <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
+          {!mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>}
           {mazeFullscreen && <>
             <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
             <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
-            <button type="button" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board">×</button>
           </>}
         </div>
-        {mazeFullscreen && <div className="maze-fs-actions">
-          {ended
-            ? <>
-              {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
-              <button type="button" className="maze-fs-action primary" onClick={newMazeGame}>New game ↻</button>
-            </>
-            : <button type="button" className="maze-fs-action primary" disabled={!mazeCanSubmit} onClick={submitMazeAttempt} aria-label="Submit attempt" title="Submit attempt">
-              {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} ✓
-            </button>}
-        </div>}
-        {mazeFullscreen && <div className="maze-fs-stats" aria-label="Selections and attempt">
-          <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
-          <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+        {mazeFullscreen && <div className="maze-fs-topright">
+          <div className="maze-fs-actions">
+            {ended
+              ? <>
+                {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
+                <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
+              </>
+              : <button type="button" className="maze-fs-action primary maze-fullscreen-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt} aria-label="Submit attempt" title="Submit attempt">✓</button>}
+            <button type="button" className="maze-fs-action maze-fs-close" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board" title="Exit fullscreen">×</button>
+          </div>
+          <div className="maze-fs-stats" aria-label="Selections and attempt">
+            <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
+            <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
+          </div>
         </div>}
         <div
           ref={mazeViewportRef}

@@ -6,6 +6,8 @@ import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLa
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
+import { boardPercent, compareContexts, CONTEXT_SORT_LABELS, type ContextSortDirection, type ContextSortKey } from "./contextSort";
+import { cleanContextInput, contextInputProblem, contextRenames } from "./contextRename";
 
 
 type Held = { name: string; from: BoardLocation };
@@ -68,6 +70,36 @@ const BoardSlot = memo(function BoardSlot({ name, row, col, tier, points, hue, m
   );
 });
 
+type RangeFilterProps = {
+  label: string; min: number; max: number; step: number; low: number; high: number;
+  format: (value: number) => string; isDefault: boolean;
+  onLow: (value: number) => void; onHigh: (value: number) => void; onReset: () => void;
+  ariaMin: string; ariaMax: string; resetLabel: string;
+};
+
+/** Two-thumb range slider with a reset-to-default button. */
+function RangeFilter({ label, min, max, step, low, high, format, isDefault, onLow, onHigh, onReset, ariaMin, ariaMax, resetLabel }: RangeFilterProps) {
+  const span = Math.max(1, max - min);
+  return (
+    <div className="context-card-range">
+      <div className="context-card-range-label">
+        <span className="context-range-title">
+          {label}
+          <button type="button" className="context-range-reset" aria-label={resetLabel} title={resetLabel} disabled={isDefault} onClick={onReset}>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800" /><path d="M20 4v5h-5" /></svg>
+          </button>
+        </span>
+        <strong>{format(low)}–{format(high)}</strong>
+      </div>
+      <div className="context-range-track">
+        <div className="context-range-fill" style={{ left: `${((low - min) / span) * 100}%`, right: `${100 - ((high - min) / span) * 100}%` }} />
+        <input type="range" min={min} max={max} step={step} value={low} aria-label={ariaMin} onChange={(event) => onLow(Number(event.target.value))} />
+        <input type="range" min={min} max={max} step={step} value={high} aria-label={ariaMax} onChange={(event) => onHigh(Number(event.target.value))} />
+      </div>
+    </div>
+  );
+}
+
 export function EditBoardPage() {
   const boardApi = useBoard();
   const saved = boardApi.board;
@@ -83,12 +115,27 @@ export function EditBoardPage() {
   const [search, setSearch] = useState("");
   const [todoSearch, setTodoSearch] = useState("");
   const [contextFilter, setContextFilter] = useState("");
-  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-asc");
+  const [contextSort, setContextSort] = useState<{ key: ContextSortKey; direction: ContextSortDirection }>({ key: "amount", direction: "low" }); // starts as before: fewest cards first
+  const [contextMinPercent, setContextMinPercent] = useState(0);
+  const [contextMaxPercent, setContextMaxPercent] = useState(100);
   const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
   const [contextMinCards, setContextMinCards] = useState(0);
   const [contextMaxCards, setContextMaxCards] = useState(1);
   const [onlyContextsWithBoardCards, setOnlyContextsWithBoardCards] = useState(false);
   const contextRangeInitialized = useRef(false);
+  const previousContextLimit = useRef(1);
+  const [contextSearch, setContextSearch] = useState<Record<string, string>>({}); // per context group: search text
+  const [contextSearchOpen, setContextSearchOpen] = useState<Set<string>>(new Set());
+  const [renamingContext, setRenamingContext] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [activeSection, setActiveSection] = useState("edit-board");
+  const [changesInView, setChangesInView] = useState(true); // is the staged changes list itself on screen?
+  const [dockOpen, setDockOpen] = useState(false); // the staged changes panel in the sticky bar
+  const dockRef = useRef<HTMLDivElement | null>(null);
+  const jumpBarRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLElement | null>(null);
   const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
   const [contextCardName, setContextCardName] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
@@ -113,6 +160,67 @@ export function EditBoardPage() {
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef({ x: -1000, y: -1000 });
   const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
+
+  // The staged changes list moves into the sticky bar (collapsed) while the real list is scrolled out of view.
+  const hasStagedChanges = ops.length > 0;
+  useEffect(() => {
+    if (!hasStagedChanges) { setChangesInView(true); return; }
+    const element = document.getElementById("edit-changes");
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setChangesInView(entry.isIntersecting), { rootMargin: "-64px 0px 0px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasStagedChanges, !!draft]);
+  const dockVisible = hasStagedChanges && !changesInView;
+  useEffect(() => { if (!dockVisible) setDockOpen(false); }, [dockVisible]);
+  useEffect(() => {
+    if (!dockOpen) return;
+    const onDown = (event: MouseEvent) => { if (!dockRef.current?.contains(event.target as Node)) setDockOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setDockOpen(false); };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
+  }, [dockOpen]);
+
+  // Other sticky bars (the card selection bar) stick right below the navigation bar, whatever height it has.
+  useEffect(() => {
+    const bar = jumpBarRef.current;
+    const page = pageRef.current;
+    if (!bar || !page) return;
+    const update = () => page.style.setProperty("--edit-jump-height", `${bar.getBoundingClientRect().height}px`);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [!!draft]);
+
+  const jumpSections = [
+    { id: "edit-board", label: "Board" },
+    ...(ops.length ? [{ id: "edit-changes", label: "Changes" }] : []),
+    { id: "edit-todo", label: "TODO" },
+    { id: "edit-contexts", label: "Context metrics" },
+  ];
+
+  // Highlight the link of the section that is at the top of the screen.
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      let current = "";
+      for (const section of jumpSections) {
+        const element = document.getElementById(section.id);
+        if (element && element.getBoundingClientRect().top <= 90) current = section.id;
+      }
+      // At the very bottom the last section is the one being read, even if it is too short to reach the top.
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) current = jumpSections[jumpSections.length - 1].id;
+      setActiveSection(current);
+    };
+    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    update();
+    return () => { window.removeEventListener("scroll", onScroll); if (frame) window.cancelAnimationFrame(frame); };
+  }, [ops.length, !!draft]);
 
   useEffect(() => {
     if (!saved || draft) return;
@@ -384,11 +492,15 @@ export function EditBoardPage() {
 
   useEffect(() => {
     if (!draft) return;
+    const previousLimit = previousContextLimit.current;
+    previousContextLimit.current = contextBoardCountLimit;
     if (!contextRangeInitialized.current) {
       setContextMaxCards(contextBoardCountLimit);
       contextRangeInitialized.current = true;
     } else {
-      setContextMaxCards((current) => Math.min(current, contextBoardCountLimit));
+      // A slider that is still at its far end keeps following the limit: without this, a context that gets more
+      // cards on the board than the old limit (e.g. after sending a card to the board) would be filtered out.
+      setContextMaxCards((current) => (current >= previousLimit ? contextBoardCountLimit : Math.min(current, contextBoardCountLimit)));
       setContextMinCards((current) => Math.min(current, contextBoardCountLimit));
     }
   }, [draft, contextBoardCountLimit]);
@@ -410,13 +522,18 @@ export function EditBoardPage() {
         const onBoard = cards.filter((name) => boardNames.has(name)).length;
         return onBoard >= contextMinCards && onBoard <= contextMaxCards;
       })
+      .filter(([, cards]) => {
+        const percent = boardPercent({ total: cards.length, onBoard: cards.filter((name) => boardNames.has(name)).length });
+        return percent >= contextMinPercent && percent <= contextMaxPercent;
+      })
       .filter(([, cards]) => !onlyContextsWithBoardCards || cards.some((name) => boardNames.has(name)))
-      .sort(([contextA, cardsA], [contextB, cardsB]) => {
-        if (contextSort === "name") return contextA.localeCompare(contextB);
-        if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
-        return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
-      });
-  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, onlyContextsWithBoardCards]);
+      .sort(([contextA, cardsA], [contextB, cardsB]) => compareContexts(
+        { name: contextA, total: cardsA.length, onBoard: cardsA.filter((name) => boardNames.has(name)).length },
+        { name: contextB, total: cardsB.length, onBoard: cardsB.filter((name) => boardNames.has(name)).length },
+        contextSort.key,
+        contextSort.direction,
+      ));
+  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, contextMinPercent, contextMaxPercent, onlyContextsWithBoardCards]);
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
@@ -472,6 +589,97 @@ export function EditBoardPage() {
     }
   }
 
+  /** Collapsing a context group also clears and closes its card search. */
+  function collapseContexts(contexts: string[] | "all") {
+    if (contexts === "all") {
+      setExpandedContexts(new Set());
+      setContextSearch({});
+      setContextSearchOpen(new Set());
+      return;
+    }
+    setExpandedContexts((current) => { const next = new Set(current); contexts.forEach((context) => next.delete(context)); return next; });
+    setContextSearch((current) => { const next = { ...current }; contexts.forEach((context) => delete next[context]); return next; });
+    setContextSearchOpen((current) => { const next = new Set(current); contexts.forEach((context) => next.delete(context)); return next; });
+  }
+
+  function toggleContextGroup(context: string) {
+    if (expandedContexts.has(context)) collapseContexts([context]);
+    else setExpandedContexts((current) => new Set(current).add(context));
+  }
+
+  function toggleContextSearch(context: string) {
+    if (contextSearchOpen.has(context)) {
+      setContextSearchOpen((current) => { const next = new Set(current); next.delete(context); return next; });
+      setContextSearch((current) => { const next = { ...current }; delete next[context]; return next; });
+      return;
+    }
+    setExpandedContexts((current) => new Set(current).add(context)); // the search belongs to the card list, so open the group
+    setContextSearchOpen((current) => new Set(current).add(context));
+  }
+
+  function startContextRename(context: string) {
+    setRenamingContext(context);
+    setRenameValue(context);
+    setRenameError("");
+  }
+
+  function cancelContextRename() {
+    setRenamingContext(null);
+    setRenameError("");
+  }
+
+  async function submitContextRename(oldContext: string) {
+    if (!draft) return;
+    const problem = contextInputProblem(renameValue);
+    if (problem) { setRenameError(problem); return; }
+    const newContext = cleanContextInput(renameValue);
+    if (newContext === oldContext) { cancelContextRename(); return; }
+    if (!window.confirm(`Rename context ${oldContext} to ${newContext}, are you sure?`)) return;
+    setRenameBusy(true);
+    setRenameError("");
+    try {
+      const next = await boardApi.renameContext(oldContext, newContext);
+      // Saved on the server already; mirror it in the draft, its snapshot and the undo history so unsaved
+      // moves are kept and the rename never shows up as a layout change.
+      const renamed = new Map(contextRenames([...draft.grid.flat(), ...draft.todos], oldContext, newContext));
+      const swapName = (item: string) => renamed.get(item) ?? item;
+      const swap = (state: BoardState): BoardState => ({ grid: state.grid.map((row) => row.map(swapName)), todos: state.todos.map(swapName) });
+      const swapSnap = (snap: Snap): Snap => ({ state: swap(snap.state), ops: [...renamed].reduce((ops, [from, to]) => renameInOps(ops, from, to), snap.ops) });
+      setDraft((current) => (current ? swap(current) : current));
+      setSavedDraftSnapshot((current) => (current ? swap(current) : current));
+      setUndoStack((stack) => stack.map(swapSnap));
+      setRedoStack((stack) => stack.map(swapSnap));
+      setOps((current) => [...renamed].reduce((all, [from, to]) => renameInOps(all, from, to), current));
+      setHeld((current) => {
+        if (!current) return current;
+        const from = current.from.type === "todo" ? { ...current.from, name: swapName(current.from.name ?? current.name) } : current.from;
+        return { name: swapName(current.name), from };
+      });
+      setImages((current) => {
+        const updated = { ...current };
+        renamed.forEach((to, from) => { if (current[from]) updated[to] = current[from]; });
+        return updated;
+      });
+      setExpandedContexts((current) => { if (!current.has(oldContext)) return current; const updated = new Set(current); updated.delete(oldContext); updated.add(newContext); return updated; });
+      setContextSearch((current) => { if (!(oldContext in current)) return current; const { [oldContext]: text, ...rest } = current; return { ...rest, [newContext]: text }; });
+      setContextSearchOpen((current) => { if (!current.has(oldContext)) return current; const updated = new Set(current); updated.delete(oldContext); updated.add(newContext); return updated; });
+      setBaseRevision(next.revision);
+      setRenamingContext(null);
+      setAnnouncement(`Renamed context ${oldContext} to ${newContext}`);
+    } catch (error) {
+      setRenameError(error instanceof Error ? error.message : "Could not rename the context");
+    } finally {
+      setRenameBusy(false);
+    }
+  }
+
+  function jumpTo(id: string | null) {
+    const smooth = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const behavior: ScrollBehavior = smooth ? "smooth" : "auto";
+    if (!id) { window.scrollTo({ top: 0, behavior }); return; }
+    document.getElementById(id)?.scrollIntoView({ behavior, block: "start" });
+  }
+
   function isDeleteAllowed(name: string) {
     if (!saved || !draft) return false;
     return saved.todos.some((item) => item === name) && draft.todos.some((item) => item === name);
@@ -507,9 +715,36 @@ export function EditBoardPage() {
     : [];
 
 
+  const stagedList = (
+    <StagedChanges
+      ops={ops}
+      size={size}
+      dependents={dependents}
+      onRevert={revertOp}
+      onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
+    />
+  );
+
   return (
-    <section className="edit-board-page">
-      <header className="edit-toolbar">
+    <section className="edit-board-page" ref={pageRef}>
+      <div className="edit-jump" ref={jumpBarRef} role="navigation" aria-label="Jump to a section">
+        <div className="edit-jump-links">
+          <button type="button" className={activeSection === "" ? "active" : ""} onClick={() => jumpTo(null)}>↑ Top</button>
+          {jumpSections.map((section) => (
+            <button type="button" key={section.id} className={activeSection === section.id ? "active" : ""} onClick={() => jumpTo(section.id)}>{section.label}</button>
+          ))}
+        </div>
+        {dockVisible && (
+          <div className="edit-jump-dock" ref={dockRef}>
+            <button type="button" className="dock-toggle" aria-expanded={dockOpen} onClick={() => setDockOpen((open) => !open)}>
+              Staged changes <b>{ops.length}</b> <i aria-hidden="true">{dockOpen ? "▴" : "▾"}</i>
+            </button>
+            <button type="button" className="dock-save" onClick={save} disabled={!changes.length}>Save changes ({changes.length})</button>
+            {dockOpen && <div className="edit-jump-dock-panel">{stagedList}</div>}
+          </div>
+        )}
+      </div>
+      <header className="edit-toolbar edit-jump-target" id="edit-board">
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find on board…" aria-label="Find card on board" />
         <button type="button" onClick={undo} disabled={!undoStack.length}>Undo</button>
         <button type="button" onClick={redo} disabled={!redoStack.length}>Redo</button>
@@ -528,13 +763,7 @@ export function EditBoardPage() {
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
       </header>
-      <StagedChanges
-        ops={ops}
-        size={size}
-        dependents={dependents}
-        onRevert={revertOp}
-        onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
-      />
+      {ops.length > 0 && <div id="edit-changes" className="edit-jump-target">{stagedList}</div>}
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">
@@ -580,7 +809,7 @@ export function EditBoardPage() {
             </div>
           </ZoomPanViewport>
         </div>
-        <aside className="edit-todo-tray" data-drop="todo">
+        <aside className="edit-todo-tray edit-jump-target" id="edit-todo" data-drop="todo">
           {held && <div className="selection-bar"><strong>{held.name}</strong><button type="button" onClick={() => sendToTodo(held.from)}>Send to TODO</button><button type="button" onClick={() => setModalName(held.name)}>Image options…</button><button type="button" onClick={() => setHeld(null)}>Clear</button></div>}
           <input
             className="todo-tray-search"
@@ -610,44 +839,45 @@ export function EditBoardPage() {
           />
         </aside>
       </div>
-      <section className="context-metrics">
+      <section className="context-metrics edit-jump-target" id="edit-contexts">
         <div className="context-metrics-heading">
           <div>
             <p className="eyebrow">CONTEXT METRICS</p>
             <strong>{contextGroups.length} contexts</strong>
           </div>
           <div className="context-metrics-controls">
-            <div className="context-card-range">
-              <div className="context-card-range-label">
-                <span>Cards on board</span>
-                <strong>{contextMinCards}–{contextMaxCards}</strong>
-              </div>
-              <div className="context-range-track">
-                <div
-                  className="context-range-fill"
-                  style={{
-                    left: `${(contextMinCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
-                    right: `${100 - (contextMaxCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
-                  }}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={contextBoardCountLimit}
-                  value={contextMinCards}
-                  aria-label="Minimum cards per context"
-                  onChange={(event) => setContextMinCards(Math.min(Number(event.target.value), contextMaxCards))}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={contextBoardCountLimit}
-                  value={contextMaxCards}
-                  aria-label="Maximum cards per context"
-                  onChange={(event) => setContextMaxCards(Math.max(Number(event.target.value), contextMinCards))}
-                />
-              </div>
-            </div>
+            <RangeFilter
+              label="Cards on board"
+              min={0}
+              max={contextBoardCountLimit}
+              step={1}
+              low={contextMinCards}
+              high={contextMaxCards}
+              format={(value) => String(value)}
+              isDefault={contextMinCards === 0 && contextMaxCards === contextBoardCountLimit}
+              onLow={(value) => setContextMinCards(Math.min(value, contextMaxCards))}
+              onHigh={(value) => setContextMaxCards(Math.max(value, contextMinCards))}
+              onReset={() => { setContextMinCards(0); setContextMaxCards(contextBoardCountLimit); }}
+              ariaMin="Minimum cards per context"
+              ariaMax="Maximum cards per context"
+              resetLabel="Reset cards on board range"
+            />
+            <RangeFilter
+              label="Percentage on board"
+              min={0}
+              max={100}
+              step={5}
+              low={contextMinPercent}
+              high={contextMaxPercent}
+              format={(value) => `${value}%`}
+              isDefault={contextMinPercent === 0 && contextMaxPercent === 100}
+              onLow={(value) => setContextMinPercent(Math.min(value, contextMaxPercent))}
+              onHigh={(value) => setContextMaxPercent(Math.max(value, contextMinPercent))}
+              onReset={() => { setContextMinPercent(0); setContextMaxPercent(100); }}
+              ariaMin="Minimum percentage of cards on board"
+              ariaMax="Maximum percentage of cards on board"
+              resetLabel="Reset percentage range"
+            />
             <label className="context-board-filter">
               <input
                 type="checkbox"
@@ -660,22 +890,31 @@ export function EditBoardPage() {
                   type="button"
                   className="context-expand-all"
                   disabled={contextGroups.length === 0}
-                  onClick={() => setExpandedContexts(
-                    contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context))
-                      ? new Set()
-                      : new Set(contextGroups.map(([context]) => context)),
-                  )}
+                  onClick={() => {
+                    if (contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context))) collapseContexts("all");
+                    else setExpandedContexts(new Set(contextGroups.map(([context]) => context)));
+                  }}
                 >
                   {contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context)) ? "Collapse all" : "Expand all"}
                 </button>
-            <label>
-              Sort
-              <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
-                <option value="count-desc">Most cards</option>
-                <option value="count-asc">Fewest cards</option>
-                <option value="name">Context name</option>
-              </select>
-            </label>
+            <div className="context-sort">
+              <label>
+                Sort
+                <select value={contextSort.key} onChange={(event) => setContextSort({ key: event.target.value as ContextSortKey, direction: "high" })}>
+                  {(Object.keys(CONTEXT_SORT_LABELS) as ContextSortKey[]).map((key) => <option key={key} value={key}>{CONTEXT_SORT_LABELS[key]}</option>)}
+                </select>
+              </label>
+              <button
+                type="button"
+                className={`context-sort-direction ${contextSort.direction}`}
+                aria-label={contextSort.direction === "high" ? "Sorted highest first, click to reverse" : "Sorted lowest first, click to reverse"}
+                title={contextSort.direction === "high" ? "Highest first (click to reverse)" : "Lowest first (click to reverse)"}
+                onClick={() => setContextSort((current) => ({ ...current, direction: current.direction === "high" ? "low" : "high" }))}
+              >
+                <b className="sort-arrow up">▲</b>
+                <b className="sort-arrow down">▼</b>
+              </button>
+            </div>
             <div className="context-filter-field">
             <input
               value={contextFilter}
@@ -705,33 +944,97 @@ export function EditBoardPage() {
               const onBoardCount = cards.filter((name) => draft.grid.flat().includes(name)).length;
               const todoCount = cards.length - onBoardCount;
               const boardPercentage = cards.length ? Math.round((onBoardCount / cards.length) * 100) : 0;
+              const cardQuery = (contextSearch[context] || "").trim().toLowerCase();
+              const visibleCards = cardQuery
+                ? cards.filter((name) => (overrides[name]?.name || name.replace(/\s*\([^()]*\)\s*$/, "").trim() || name).toLowerCase().includes(cardQuery))
+                : cards;
               return (
                 <article className="context-group" key={context}>
-                  <button
-                    type="button"
-                    className="context-group-toggle"
-                    aria-expanded={expanded}
-                    onClick={() => setExpandedContexts((current) => {
-                      const next = new Set(current);
-                      if (next.has(context)) next.delete(context);
-                      else next.add(context);
-                      return next;
-                    })}
-                  >
-                    <span className="context-group-name">
-                      <strong>{context}</strong>
-                      <span className="context-group-metrics">
-                        <b className="context-total">{cards.length}</b>
-                        <b className="context-on-board">{onBoardCount}</b>
-                        <b className="context-in-todo">{todoCount}</b>
-                        <b className="context-percentage">{boardPercentage}%</b>
-                      </span>
-                    </span>
-                    <b>{expanded ? "Collapse" : "Expand"}</b>
-                  </button>
+                  <div className="context-group-head">
+                    {renamingContext === context ? (
+                      <form className="context-rename-form" onSubmit={(event) => { event.preventDefault(); void submitContextRename(context); }}>
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          disabled={renameBusy}
+                          onChange={(event) => { setRenameValue(event.target.value); setRenameError(""); }}
+                          onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); cancelContextRename(); } }}
+                          aria-label={`New name for context ${context}`}
+                        />
+                        <button type="submit" className="context-icon-button" disabled={renameBusy} aria-label="Save context name" title="Save context name">✓</button>
+                        <button type="button" className="context-icon-button" disabled={renameBusy} onClick={cancelContextRename} aria-label="Cancel renaming" title="Cancel">×</button>
+                        {renameError && <span className="context-rename-error" role="alert">{renameError}</span>}
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        className="context-group-toggle"
+                        aria-expanded={expanded}
+                        onClick={() => toggleContextGroup(context)}
+                      >
+                        <span className="context-group-name">
+                          <strong>{context}</strong>
+                          <span className="context-group-metrics">
+                            <b className="context-total">{cards.length}</b>
+                            <b className="context-on-board">{onBoardCount}</b>
+                            <b className="context-in-todo">{todoCount}</b>
+                            <b className="context-percentage">{boardPercentage}%</b>
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                    <div className="context-group-actions">
+                      <button
+                        type="button"
+                        className={`context-icon-button ${contextSearchOpen.has(context) ? "active" : ""}`}
+                        aria-label={`Search cards in ${context}`}
+                        aria-pressed={contextSearchOpen.has(context)}
+                        title="Search cards in this context"
+                        onClick={() => toggleContextSearch(context)}
+                      >
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.500 15.500L21 21" /></svg>
+                      </button>
+                      {context !== "No context" && (
+                        <button
+                          type="button"
+                          className="context-icon-button"
+                          aria-label={`Rename context ${context}`}
+                          title="Rename this context for all its cards"
+                          disabled={renameBusy}
+                          onClick={() => startContextRename(context)}
+                        >
+                          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20l1-4L16.500 4.500a2.100 2.100 0 0 1 3 3L8 19z" /><path d="M14.500 6.500l3 3" /></svg>
+                        </button>
+                      )}
+                      <button type="button" className="context-group-expander" aria-label={expanded ? `Collapse ${context}` : `Expand ${context}`} onClick={() => toggleContextGroup(context)}>{expanded ? "Collapse" : "Expand"}</button>
+                    </div>
+                  </div>
                   {expanded && (
                     <div className="context-card-list">
-                      {cards.map((name) => {
+                      {contextSearchOpen.has(context) && (
+                        <div className="context-card-search">
+                          <input
+                            autoFocus
+                            value={contextSearch[context] || ""}
+                            onChange={(event) => setContextSearch((current) => ({ ...current, [context]: event.target.value }))}
+                            placeholder={`Search cards in ${context}…`}
+                            aria-label={`Search cards in ${context}`}
+                          />
+                          {(contextSearch[context] || "") && (
+                            <button
+                              type="button"
+                              className="context-filter-clear"
+                              aria-label="Clear card search"
+                              onClick={() => setContextSearch((current) => ({ ...current, [context]: "" }))}
+                            >
+                              ×
+                            </button>
+                          )}
+                          <span className="context-card-search-count">{visibleCards.length}/{cards.length}</span>
+                        </div>
+                      )}
+                      {visibleCards.length === 0 && <p className="context-card-search-empty">No cards match “{(contextSearch[context] || "").trim()}”.</p>}
+                      {visibleCards.map((name) => {
                         const inTodo = draft.todos.includes(name);
                         const displayName = overrides[name]?.name
                           || name.replace(/\s*\([^()]*\)\s*$/, "").trim()

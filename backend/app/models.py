@@ -67,6 +67,11 @@ class BoardRenameRequest(BaseModel):
     new_name: str
 
 
+class BoardContextRenameRequest(BaseModel):
+    old_context: str
+    new_context: str
+
+
 class ImageSelectionRequest(BaseModel):
     query: str
     image_url: str

@@ -84,6 +84,15 @@ export function renameCard(name: string, newName: string): Promise<BoardData> {
   });
 }
 
+/** Bulk rename: every card of the context group `oldContext` gets `newContext` (one request, all or nothing). */
+export function renameContext(oldContext: string, newContext: string): Promise<BoardData> {
+  return fetchJson<BoardData>(`board:context-rename:${oldContext}:${newContext}`, `${API}/api/v1/board/contexts/rename`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ old_context: oldContext, new_context: newContext }),
+  });
+}
+
 let overridesMigration: Promise<boolean> | null = null;
 
 /** Older versions kept renamed cards only in this browser (localStorage); move them into the shared board once. */
@@ -176,6 +185,13 @@ export function useBoard() {
     return next;
   }
 
+  async function renameContextAndReload(oldContext: string, newContext: string) {
+    const next = await renameContext(oldContext, newContext);
+    setBoard(next);
+    setRevision(next.revision);
+    return next;
+  }
+
   async function saveLayoutAndReload(grid: string[][], todos: string[], baseRevision: number) {
     const next = await saveLayout(grid, todos, baseRevision);
     setBoard(next);
@@ -192,6 +208,7 @@ export function useBoard() {
     addTodo: addTodoAndReload,
     deleteTodo: deleteTodoAndReload,
     renameCard: renameCardAndReload,
+    renameContext: renameContextAndReload,
     saveLayout: saveLayoutAndReload,
   };
 }

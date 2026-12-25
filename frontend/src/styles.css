@@ -777,3 +777,5 @@ div.fate-slot-body{cursor:default}
 .edit-jump-dock-panel{position:absolute;top:calc(100% + 10px);right:0;width:min(640px,92vw);max-height:60vh;overflow:auto;z-index:70;border-radius:8px;box-shadow:0 14px 40px #000b}
 .edit-jump-dock-panel .staged-changes{margin-bottom:0}
 @media(max-width:700px){.edit-jump{flex-wrap:wrap}}
+
+.edit-board-page .selection-bar{top:calc(var(--edit-jump-height,52px) + 6px);z-index:50}

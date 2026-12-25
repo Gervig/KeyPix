@@ -134,6 +134,8 @@ export function EditBoardPage() {
   const [changesInView, setChangesInView] = useState(true); // is the staged changes list itself on screen?
   const [dockOpen, setDockOpen] = useState(false); // the staged changes panel in the sticky bar
   const dockRef = useRef<HTMLDivElement | null>(null);
+  const jumpBarRef = useRef<HTMLDivElement | null>(null);
+  const pageRef = useRef<HTMLElement | null>(null);
   const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
   const [contextCardName, setContextCardName] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
@@ -179,6 +181,19 @@ export function EditBoardPage() {
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
   }, [dockOpen]);
+
+  // Other sticky bars (the card selection bar) stick right below the navigation bar, whatever height it has.
+  useEffect(() => {
+    const bar = jumpBarRef.current;
+    const page = pageRef.current;
+    if (!bar || !page) return;
+    const update = () => page.style.setProperty("--edit-jump-height", `${bar.getBoundingClientRect().height}px`);
+    update();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, [!!draft]);
 
   const jumpSections = [
     { id: "edit-board", label: "Board" },
@@ -711,8 +726,8 @@ export function EditBoardPage() {
   );
 
   return (
-    <section className="edit-board-page">
-      <div className="edit-jump" role="navigation" aria-label="Jump to a section">
+    <section className="edit-board-page" ref={pageRef}>
+      <div className="edit-jump" ref={jumpBarRef} role="navigation" aria-label="Jump to a section">
         <div className="edit-jump-links">
           <button type="button" className={activeSection === "" ? "active" : ""} onClick={() => jumpTo(null)}>↑ Top</button>
           {jumpSections.map((section) => (

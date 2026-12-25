@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { BoosterCardData } from "./boosterConfig";
 import { buildBoosterCardMesh, type BoosterCardMeshHandle } from "./boosterCardMesh";
 import { createBoosterPackInstance, type BoosterPackHandle } from "./boosterPackModel";
@@ -52,6 +53,12 @@ export function BoosterStageCanvas({
     camera.position.set(0, 0.15, 6.4);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+
+    // Soft studio reflections so the metallic foil pack reads as foil instead of black (cards are unlit and unaffected).
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTexture;
+    scene.environmentIntensity = 0.55;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -321,6 +328,8 @@ export function BoosterStageCanvas({
       cardHandles.forEach((h) => h.dispose());
       burstGeo.dispose();
       burstMat.dispose();
+      envTexture.dispose();
+      pmrem.dispose();
       renderer.dispose();
       if (dom.parentNode === container) {
         container.removeChild(dom);

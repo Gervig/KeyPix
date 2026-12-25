@@ -4,6 +4,9 @@ import type { BoosterCardData } from "./boosterConfig";
 const CARD_WIDTH = 512;
 const CARD_HEIGHT = 768;
 
+/** Artwork window on the card face, in canvas pixels (used to place the holo overlay). */
+export const CARD_ART_RECT = { x: 38, y: 118, size: CARD_WIDTH - 76, canvasWidth: CARD_WIDTH, canvasHeight: CARD_HEIGHT };
+
 let cachedBackTexture: THREE.CanvasTexture | null = null;
 
 /**

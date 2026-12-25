@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { BoosterCardData } from "./boosterConfig";
+import { buildHoloOverlay, cardHasHolo, type HoloOverlayHandle } from "./boosterHolo";
 import { createCardFrontTexture, getCardBackTexture } from "./boosterTextures";
 
 export type BoosterCardMeshHandle = {
@@ -111,13 +112,21 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
   const group = new THREE.Group();
   group.add(mesh);
 
+  let holo: HoloOverlayHandle | null = null;
+  if (cardHasHolo(card.tier)) {
+    holo = buildHoloOverlay(0.018);
+    group.add(holo.mesh);
+  }
+
   return {
     group,
     update: (deltaMs: number) => {
       frontHandle.update(deltaMs);
+      holo?.update(deltaMs);
     },
     dispose: () => {
       frontHandle.dispose();
+      holo?.dispose();
       frontMaterial.dispose();
       edgeMaterial.dispose();
       backMaterial.dispose();

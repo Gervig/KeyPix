@@ -9,6 +9,20 @@ export type BoosterModelConfig = {
   packRotation: [number, number, number];
   /** Number of cards drawn per booster pack */
   cardsPerPack: number;
+  /** Holographic shine over the card artwork on rare cards */
+  holo: BoosterHoloConfig;
+};
+
+export type BoosterHoloConfig = {
+  enabled: boolean;
+  /** Cards with tier <= this value get the holo effect (tier 1 is the rarest, so 10 means T1-T10) */
+  maxTier: number;
+  /** Overall strength of the rainbow sheen (0-1) */
+  intensity: number;
+  /** Strength of the glitter sparkles (0-1) */
+  sparkle: number;
+  /** Strength of the moving white glare band (0-1) */
+  glare: number;
 };
 
 export const boosterConfig: BoosterModelConfig = {
@@ -17,6 +31,7 @@ export const boosterConfig: BoosterModelConfig = {
   packScale: 1.0,
   packRotation: [0, 0, 0],
   cardsPerPack: 5,
+  holo: { enabled: true, maxTier: 10, intensity: 0.26, sparkle: 0.6, glare: 0.28 },
 };
 
 /**

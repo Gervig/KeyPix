@@ -1,16 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { boosterConfig, buildBoosterCardData, type BoosterCardData } from "./booster/boosterConfig";
-import { BoosterCardPreview } from "./booster/BoosterCardPreview";
+import { BoosterStageCanvas, type PackPhase } from "./booster/BoosterStageCanvas";
 import { assetUrl, type ImageResult } from "./imageShared";
+import { useSpaceKey } from "./useSpaceKey";
 
 type BoardData = { grid: string[][]; todos: string[]; revision: number };
 const API = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+function drawPackCards(pool: BoosterCardData[], count: number): BoosterCardData[] {
+  if (pool.length === 0) return [];
+  const copy = [...pool];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, Math.min(count, copy.length)).sort((a, b) => b.tier - a.tier);
+}
 
 export function BoosterSimulator({ onBack }: { onBack: () => void }) {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [images, setImages] = useState<Record<string, ImageResult | null>>({});
   const [loading, setLoading] = useState(true);
-  const [sampleIndex, setSampleIndex] = useState(0);
+
+  const [packId, setPackId] = useState(1);
+  const [drawnIds, setDrawnIds] = useState<string[]>([]);
+  const [phase, setPhase] = useState<PackPhase>("sealed");
+  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const [packsOpened, setPacksOpened] = useState(0);
+  const [usingCustomPack, setUsingCustomPack] = useState<boolean | null>(null);
+  const ripTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -57,8 +75,62 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
     return list;
   }, [board, images]);
 
-  const activeCard = allCards.length > 0 ? allCards[sampleIndex % allCards.length] : null;
-  const loadedImages = Object.values(images).filter(Boolean).length;
+  const cardById = useMemo(() => {
+    const map = new Map<string, BoosterCardData>();
+    allCards.forEach((card) => map.set(card.id, card));
+    return map;
+  }, [allCards]);
+
+  useEffect(() => {
+    if (allCards.length > 0 && drawnIds.length === 0) {
+      setDrawnIds(drawPackCards(allCards, boosterConfig.cardsPerPack).map((c) => c.id));
+    }
+  }, [allCards, drawnIds.length]);
+
+  const packCards = useMemo<BoosterCardData[]>(() => {
+    return drawnIds
+      .map((id) => cardById.get(id))
+      .filter((c): c is BoosterCardData => Boolean(c));
+  }, [drawnIds, cardById]);
+
+  useEffect(() => {
+    return () => {
+      if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
+    };
+  }, []);
+
+  const triggerOpenPack = useCallback(() => {
+    if (phase !== "sealed" || packCards.length === 0) return;
+    setPhase("ripping");
+    setFocusedIndex(null);
+    if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
+    ripTimerRef.current = window.setTimeout(() => {
+      setPhase("revealed");
+      setPacksOpened((c) => c + 1);
+    }, 750);
+  }, [phase, packCards.length]);
+
+  const spawnNextPack = useCallback(() => {
+    if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
+    setFocusedIndex(null);
+    setPhase("sealed");
+    setDrawnIds(drawPackCards(allCards, boosterConfig.cardsPerPack).map((c) => c.id));
+    setPackId((id) => id + 1);
+  }, [allCards]);
+
+  useSpaceKey(
+    packCards.length === 0
+      ? null
+      : phase === "sealed"
+      ? triggerOpenPack
+      : phase === "revealed"
+      ? spawnNextPack
+      : () => undefined,
+    { phase: phase === "revealed" ? "end" : "run", armDelayMs: phase === "revealed" ? 400 : 0 },
+  );
+
+  const totalPackPoints = packCards.reduce((sum, c) => sum + c.points, 0);
+  const focusedCard = focusedIndex !== null ? packCards[focusedIndex] ?? null : null;
 
   return (
     <section className="booster-page">
@@ -67,57 +139,99 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
       </button>
       <div className="booster-heading">
         <div>
-          <p className="eyebrow">KEYPIX ARCADE · STEP 2 CARD PREVIEW</p>
+          <p className="eyebrow">KEYPIX ARCADE · 3D PACK OPENING</p>
           <h1>
             Booster pack <em>simulator.</em>
           </h1>
         </div>
         <div className="booster-meta">
-          <span>Model path: <code>{boosterConfig.packModelUrl}</code></span>
-          <span>{loading ? "Loading board..." : `${allCards.length} cards · ${loadedImages} images ready`}</span>
+          <span>
+            Pack mesh:{" "}
+            <code>
+              {usingCustomPack === null
+                ? boosterConfig.packModelUrl
+                : usingCustomPack
+                ? boosterConfig.packModelUrl
+                : "Procedural foil fallback"}
+            </code>
+          </span>
+          <span>
+            Packs opened: <strong>{packsOpened}</strong>
+          </span>
         </div>
       </div>
 
-      {activeCard ? (
-        <div className="booster-preview-layout">
-          <div className="booster-preview-stage">
-            <BoosterCardPreview card={activeCard} />
-            <p className="booster-preview-hint">Drag to rotate 3D card · Inspect front stats &amp; KeyPix back</p>
+      {packCards.length > 0 ? (
+        <div className="booster-sim-layout">
+          <div className="booster-stage-shell">
+            <BoosterStageCanvas
+              packId={packId}
+              cards={packCards}
+              phase={phase}
+              focusedIndex={focusedIndex}
+              onRipComplete={triggerOpenPack}
+              onSelectCard={setFocusedIndex}
+              onPackModelStatus={setUsingCustomPack}
+            />
+
+            <div className="booster-stage-overlay-bottom">
+              {phase === "sealed" && (
+                <button type="button" className="booster-cta" onClick={triggerOpenPack}>
+                  Rip open pack <kbd className="key-hint">Space</kbd>
+                </button>
+              )}
+              {phase === "ripping" && <span className="booster-status-pill">Unsealing foil...</span>}
+              {phase === "revealed" && (
+                <div className="booster-revealed-actions">
+                  <span className="booster-status-pill">
+                    Pack Total: <strong>{totalPackPoints} PTS</strong> · Click a card to inspect &amp; drag to spin
+                  </span>
+                  <button type="button" className="booster-cta" onClick={spawnNextPack}>
+                    Next pack ↻ <kbd className="key-hint">Space</kbd>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
-          <aside className="booster-preview-controls">
-            <p className="eyebrow">CARD INSPECTOR</p>
-            <h2>{activeCard.name}</h2>
-            <p className="booster-preview-context">{activeCard.context || "No parenthetical context"}</p>
-            <div className="booster-stat-pills">
-              <span style={{ borderColor: activeCard.tierColor, color: activeCard.tierColor }}>
-                Tier T{activeCard.tier} / T{activeCard.maxTier}
-              </span>
-              <span className="pts">{activeCard.points} PTS</span>
+
+          {phase === "revealed" && (
+            <div className="booster-pull-strip" aria-label="Cards pulled from this pack">
+              {packCards.map((card, idx) => (
+                <button
+                  type="button"
+                  key={card.id}
+                  className={`booster-pull-chip ${focusedIndex === idx ? "active" : ""}`}
+                  style={{ borderColor: card.tierColor }}
+                  onClick={() => setFocusedIndex(focusedIndex === idx ? null : idx)}
+                >
+                  <span className="chip-tier" style={{ color: card.tierColor }}>
+                    T{card.tier}
+                  </span>
+                  <strong>{card.name}</strong>
+                  <small>{card.points} pts</small>
+                </button>
+              ))}
             </div>
-            <div className="booster-preview-buttons">
-              <button
-                type="button"
-                onClick={() => setSampleIndex((i) => (i - 1 + allCards.length) % allCards.length)}
-              >
-                ← Prev card
-              </button>
-              <button
-                type="button"
-                onClick={() => setSampleIndex(Math.floor(Math.random() * allCards.length))}
-              >
-                Random card ↻
-              </button>
-              <button
-                type="button"
-                onClick={() => setSampleIndex((i) => (i + 1) % allCards.length)}
-              >
-                Next card →
-              </button>
+          )}
+
+          {focusedCard && (
+            <div className="booster-focus-banner" style={{ borderColor: focusedCard.tierColor }}>
+              <div>
+                <p className="eyebrow" style={{ color: focusedCard.tierColor }}>
+                  INSPECTING CARD #{(focusedIndex ?? 0) + 1} · TIER T{focusedCard.tier}
+                </p>
+                <h3>
+                  {focusedCard.name} {focusedCard.context ? <span>({focusedCard.context})</span> : null}
+                </h3>
+              </div>
+              <div className="booster-focus-right">
+                <strong>{focusedCard.points} PTS</strong>
+                <button type="button" onClick={() => setFocusedIndex(null)}>
+                  Return to fan
+                </button>
+              </div>
             </div>
-            <p className="booster-step-note">
-              Step 2 ready: 3D procedural card mesh + dynamic canvas textures + blue-to-yellow tier borders. Ready for Step 3 (3D Booster Pack Rip &amp; Reveal Stage).
-            </p>
-          </aside>
+          )}
         </div>
       ) : (
         <div className="booster-stage-placeholder">

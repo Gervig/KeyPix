@@ -93,8 +93,11 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
 
   const frontMaterial = new THREE.MeshStandardMaterial({
     map: frontHandle.texture,
-    roughness: 0.28,
-    metalness: 0.12,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: frontHandle.texture,
+    emissiveIntensity: 0.65,
+    roughness: 0.45,
+    metalness: 0.05,
   });
 
   const edgeMaterial = new THREE.MeshStandardMaterial({
@@ -107,8 +110,11 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
 
   const backMaterial = new THREE.MeshStandardMaterial({
     map: backTexture,
-    roughness: 0.35,
-    metalness: 0.2,
+    emissive: new THREE.Color(0xffffff),
+    emissiveMap: backTexture,
+    emissiveIntensity: 0.5,
+    roughness: 0.45,
+    metalness: 0.05,
   });
 
   const mesh = new THREE.Mesh(geometry, [frontMaterial, edgeMaterial, backMaterial]);

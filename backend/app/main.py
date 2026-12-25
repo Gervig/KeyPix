@@ -28,6 +28,7 @@ from .board import load_board
 from .board_store import BoardStateCorrupt, BoardStore
 from .fate_store import FateLimitReached, FateStorageUnavailable, FateStore, clean_input
 from .models import (
+    BoardContextRenameRequest,
     BoardRenameRequest,
     BoardResponse,
     BoardLayoutRequest,
@@ -769,6 +770,23 @@ def create_app(
             raise HTTPException(status_code=409, detail="A card with that name already exists")
         return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
+    async def carry_image_over(name: str, new_name: str) -> None:
+        """A renamed card keeps the image it had, unless the new name already has one of its own."""
+        if new_name == name:
+            return
+        values = read_manual_images()
+        old_entry = get_manual_entry(name)
+        if old_entry and old_entry.get("value") and manual_key(new_name) not in values:
+            values[manual_key(new_name)] = dict(old_entry)
+            write_manual_images(values)
+        elif not old_entry:
+            cached_old = await application.state.cache.get(term(name))
+            if cached_old and not await application.state.cache.get(term(new_name)):
+                await application.state.cache.put(
+                    term(new_name),
+                    ImageResult(**cached_old.model_dump(exclude={"normalized_query", "cached_at"})),
+                )
+
     @application.post("/api/v1/board/rename", response_model=BoardResponse)
     async def rename_board_card(payload: BoardRenameRequest):
         """Rename a card (name and/or context) for every page, keeping its place and its image."""
@@ -782,21 +800,26 @@ def create_app(
             raise HTTPException(status_code=404, detail="Card not found")
         if reason == "duplicate":
             raise HTTPException(status_code=409, detail="A card with that name already exists")
-        new_name = " ".join(payload.new_name.split())
-        if new_name != payload.name:
-            # The card keeps the image it had unless the new name already has one of its own.
-            values = read_manual_images()
-            old_entry = get_manual_entry(payload.name)
-            if old_entry and old_entry.get("value") and manual_key(new_name) not in values:
-                values[manual_key(new_name)] = dict(old_entry)
-                write_manual_images(values)
-            elif not old_entry:
-                cached_old = await application.state.cache.get(term(payload.name))
-                if cached_old and not await application.state.cache.get(term(new_name)):
-                    await application.state.cache.put(
-                        term(new_name),
-                        ImageResult(**cached_old.model_dump(exclude={"normalized_query", "cached_at"})),
-                    )
+        await carry_image_over(payload.name, " ".join(payload.new_name.split()))
+        return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
+
+    @application.put("/api/v1/board/contexts/rename", response_model=BoardResponse)
+    async def rename_board_context(payload: BoardContextRenameRequest):
+        """Bulk rename: every card whose context is `old_context` gets `new_context`. All or nothing."""
+        try:
+            state, reason, detail = await board_store.rename_context(payload.old_context, payload.new_context)
+        except BoardStateCorrupt as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+        if reason == "blank":
+            raise HTTPException(status_code=422, detail="Context name cannot be blank")
+        if reason == "brackets":
+            raise HTTPException(status_code=422, detail="Context name cannot contain brackets")
+        if reason == "unknown":
+            raise HTTPException(status_code=404, detail="No cards have that context")
+        if reason == "duplicate":
+            raise HTTPException(status_code=409, detail=f"Cards with these names already exist: {', '.join(detail[:5])}")
+        for old_name, new_name in detail:
+            await carry_image_over(old_name, new_name)
         return BoardResponse(grid=state["grid"], todos=state["todos"], revision=state["revision"])
 
     @application.delete("/api/v1/board/todos", response_model=BoardResponse)

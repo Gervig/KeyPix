@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Callable
@@ -11,6 +12,30 @@ logger = logging.getLogger(__name__)
 
 class BoardStateCorrupt(Exception):
     pass
+
+
+_CONTEXT_AT_END = re.compile(r"\(([^()]*)\)\s*$")
+
+
+def card_context(name: str) -> str:
+    """The context of "Name (Context)": the last bracketed part, without nested brackets. "" if there is none."""
+    match = _CONTEXT_AT_END.search(name)
+    return match.group(1).strip() if match else ""
+
+
+def clean_context(text: str) -> str:
+    """A typed context: spaces collapsed, one pair of wrapping brackets accepted ("(Zelda)" -> "Zelda")."""
+    cleaned = " ".join(text.split())
+    if cleaned.startswith("(") and cleaned.endswith(")"):
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
+
+
+def with_context(name: str, context: str) -> str:
+    """"Link (Zelda)" + "TLoZ" -> "Link (TLoZ)"; the part before the context is kept as it is."""
+    match = _CONTEXT_AT_END.search(name)
+    base = name[: match.start()].rstrip() if match else name.rstrip()
+    return f"{base} ({context})" if base else f"({context})"
 
 
 class BoardStore:
@@ -194,3 +219,39 @@ class BoardStore:
             }
             self._write_unlocked(next_state)
             return next_state, None, None
+
+    async def rename_context(self, old_context: str, new_context: str):
+        """Give every card of one context group (board slots and TODOs) a new context, keeping positions.
+
+        Returns (state, None, renames) with renames = [(old name, new name), ...] on success, otherwise
+        (None, reason, details) where reason is "blank", "brackets", "unknown" or "duplicate"."""
+        async with self._lock:
+            state = self._read_unlocked()
+            old = " ".join(old_context.split())
+            new = clean_context(new_context)
+            if not old or not new:
+                return None, "blank", state
+            if "(" in new or ")" in new:
+                return None, "brackets", state
+            grid = [row[:] for row in state["grid"]]
+            todos = state["todos"][:]
+            members = [name for name in [item for row in grid for item in row] + todos if name and card_context(name) == old]
+            if not members:
+                return None, "unknown", state
+            if new == old:
+                return state, None, []
+            renames = {name: with_context(name, new) for name in members}
+            moving = set(renames)
+            others = [item.casefold() for item in [i for row in grid for i in row] + todos if item and item not in moving]
+            targets = [value.casefold() for value in renames.values()]
+            clashes = sorted({value for value in renames.values() if value.casefold() in others or targets.count(value.casefold()) > 1})
+            if clashes:
+                return None, "duplicate", clashes
+            next_state = {
+                "version": 1,
+                "revision": state["revision"] + 1,
+                "grid": [[renames.get(item, item) for item in row] for row in grid],
+                "todos": [renames.get(item, item) for item in todos],
+            }
+            self._write_unlocked(next_state)
+            return next_state, None, list(renames.items())

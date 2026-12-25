@@ -138,3 +138,14 @@ def test_corrupt_file_returns_500_and_is_not_overwritten(tmp_path, monkeypatch):
     assert response.status_code == 500
     assert calls == []
     assert state_path.read_text(encoding="utf-8") == original
+
+
+def test_card_context_helpers():
+    from app.board_store import card_context, clean_context, with_context
+
+    assert card_context("Link (Zelda)") == "Zelda"
+    assert card_context("Sandy (Sandy) (SDV)") == "SDV"
+    assert card_context("Pikachu") == ""
+    assert with_context("Link (Zelda)", "TLoZ") == "Link (TLoZ)"
+    assert with_context("Sandy (Sandy) (SDV)", "Stardew") == "Sandy (Sandy) (Stardew)"
+    assert clean_context(" (A  b) ") == "A b"

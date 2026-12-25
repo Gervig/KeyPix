@@ -732,3 +732,25 @@ div.fate-slot-body{cursor:default}
 .maze-pin{position:absolute;top:2px;right:2px;width:24px;height:24px;z-index:3;pointer-events:none;filter:drop-shadow(0 1px 3px #000c)}
 .maze-pin svg{width:100%;height:100%;display:block}
 .maze-fs-topright .maze-pin-toolbar{justify-content:flex-end;padding:6px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
+
+.edit-jump{position:sticky;top:0;z-index:60;display:flex;gap:6px;overflow-x:auto;margin:-28px 0 12px;padding:10px 0;background:#111211ee;backdrop-filter:blur(4px);border-bottom:1px solid #30352e}
+.edit-jump button{flex:none;background:none;border:1px solid transparent;color:#969d92;border-radius:5px;padding:7px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.edit-jump button:hover{color:#d6f25d;background:#1b1e1b}
+.edit-jump button.active{color:#d6f25d;border-color:#4a5145;background:#20231f}
+.edit-jump-target{scroll-margin-top:64px}
+.context-group-head{display:flex;align-items:center;gap:8px;padding-right:9px}
+.context-group-head .context-group-toggle{flex:1;min-width:0;width:auto}
+.context-group-actions{display:flex;align-items:center;gap:6px;flex:none}
+.context-icon-button{width:30px;height:30px;display:grid;place-items:center;padding:0;border:1px solid #4a5145;border-radius:5px;background:#20231f;color:#d6f25d;cursor:pointer;font-size:16px;line-height:1}
+.context-icon-button:hover:not(:disabled),.context-icon-button.active{background:#d6f25d;color:#111;border-color:#d6f25d}
+.context-icon-button:disabled{opacity:.4;cursor:not-allowed}
+.context-group-expander{border:0;background:none;color:#d6f25d;font:9px "DM Mono",monospace;font-weight:700;cursor:pointer;min-width:52px;text-align:right;padding:6px 0}
+.context-rename-form{flex:1;min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 0 6px 9px}
+.context-rename-form input{flex:1;min-width:140px;background:#111;border:1px solid #d6f25d;color:#fff;border-radius:5px;padding:7px 9px}
+.context-rename-error{flex-basis:100%;color:#ff6868;font:11px "DM Mono",monospace}
+.context-card-search{grid-column:1/-1;position:relative;display:flex;align-items:center;gap:8px}
+.context-card-search input{flex:1;min-width:0;background:#111;border:1px solid #42473e;color:#fff;border-radius:5px;padding:8px 30px 8px 9px}
+.context-card-search .context-filter-clear{right:56px}
+.context-card-search-count{font:10px "DM Mono",monospace;color:#969d92;min-width:44px;text-align:right}
+.context-card-search-empty{grid-column:1/-1;margin:0;color:#969d92;font-size:12px}
+@media(max-width:900px){.edit-jump{margin-top:-20px}}

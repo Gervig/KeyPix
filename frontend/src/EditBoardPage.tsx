@@ -123,6 +123,7 @@ export function EditBoardPage() {
   const [contextMaxCards, setContextMaxCards] = useState(1);
   const [onlyContextsWithBoardCards, setOnlyContextsWithBoardCards] = useState(false);
   const contextRangeInitialized = useRef(false);
+  const previousContextLimit = useRef(1);
   const [contextSearch, setContextSearch] = useState<Record<string, string>>({}); // per context group: search text
   const [contextSearchOpen, setContextSearchOpen] = useState<Set<string>>(new Set());
   const [renamingContext, setRenamingContext] = useState<string | null>(null);
@@ -452,11 +453,15 @@ export function EditBoardPage() {
 
   useEffect(() => {
     if (!draft) return;
+    const previousLimit = previousContextLimit.current;
+    previousContextLimit.current = contextBoardCountLimit;
     if (!contextRangeInitialized.current) {
       setContextMaxCards(contextBoardCountLimit);
       contextRangeInitialized.current = true;
     } else {
-      setContextMaxCards((current) => Math.min(current, contextBoardCountLimit));
+      // A slider that is still at its far end keeps following the limit: without this, a context that gets more
+      // cards on the board than the old limit (e.g. after sending a card to the board) would be filtered out.
+      setContextMaxCards((current) => (current >= previousLimit ? contextBoardCountLimit : Math.min(current, contextBoardCountLimit)));
       setContextMinCards((current) => Math.min(current, contextBoardCountLimit));
     }
   }, [draft, contextBoardCountLimit]);

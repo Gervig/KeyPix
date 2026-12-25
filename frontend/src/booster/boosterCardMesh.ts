@@ -4,6 +4,7 @@ import { createCardFrontTexture, getCardBackTexture } from "./boosterTextures";
 
 export type BoosterCardMeshHandle = {
   group: THREE.Group;
+  update: (deltaMs: number) => void;
   dispose: () => void;
 };
 
@@ -119,6 +120,9 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
 
   return {
     group,
+    update: (deltaMs: number) => {
+      frontHandle.update(deltaMs);
+    },
     dispose: () => {
       frontHandle.dispose();
       frontMaterial.dispose();

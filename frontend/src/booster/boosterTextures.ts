@@ -92,11 +92,64 @@ export function getCardBackTexture(): THREE.CanvasTexture {
 
 export type DynamicCardTextureHandle = {
   texture: THREE.CanvasTexture;
+  /** Call inside requestAnimationFrame with delta milliseconds to advance animated GIF frames */
+  update: (deltaMs: number) => void;
   dispose: () => void;
 };
 
+type DecodedGifFrame = {
+  bitmap: ImageBitmap;
+  durationMs: number;
+};
+
+/**
+ * Decodes all frames of an animated GIF using the browser's built-in WebCodecs ImageDecoder API.
+ * Returns null if ImageDecoder is unsupported, CORS blocks fetch, or the GIF has <= 1 frame.
+ */
+async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFrame[] | null> {
+  const DecoderCtor = (globalThis as unknown as { ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
+    decode: (opts: { frameIndex: number }) => Promise<{ image: VideoFrame }>;
+    tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };
+    close: () => void;
+  } }).ImageDecoder;
+
+  if (!DecoderCtor) return null;
+
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const contentType = response.headers.get("content-type") || "";
+    const isGifUrl = /\.gif(\?|#|$)/i.test(url);
+    if (!contentType.includes("gif") && !isGifUrl) return null;
+
+    const buffer = await response.arrayBuffer();
+    const decoder = new DecoderCtor({ data: buffer, type: "image/gif" });
+    await decoder.tracks.ready;
+
+    const frameCount = decoder.tracks.selectedTrack?.frameCount ?? 0;
+    if (frameCount <= 1) {
+      decoder.close();
+      return null;
+    }
+
+    const frames: DecodedGifFrame[] = [];
+    for (let i = 0; i < frameCount; i += 1) {
+      const { image } = await decoder.decode({ frameIndex: i });
+      const durationMs = Math.max(20, Math.round((image.duration ?? 100_000) / 1000));
+      const bitmap = await createImageBitmap(image);
+      image.close();
+      frames.push({ bitmap, durationMs });
+    }
+    decoder.close();
+    return frames.length > 1 ? frames : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Renders a TCG card front onto an HTML5 Canvas and returns a live Three.js CanvasTexture.
+ * Supports both static images and frame-by-frame animated GIFs.
  */
 export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextureHandle {
   const canvas = document.createElement("canvas");
@@ -109,8 +162,35 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
   texture.anisotropy = 8;
 
   let loadedImg: HTMLImageElement | null = null;
+  let gifFrames: DecodedGifFrame[] | null = null;
+  let currentFrameIndex = 0;
+  let frameElapsedMs = 0;
   let imageFailed = false;
   let disposed = false;
+
+  const artSize = CARD_WIDTH - 76;
+  const artX = 38;
+  const artY = 118;
+
+  const drawArtworkSource = (source: CanvasImageSource, sw: number, sh: number) => {
+    ctx.save();
+    roundRect(ctx, artX, artY, artSize, artSize, 10);
+    ctx.clip();
+
+    ctx.fillStyle = "#1b1e1b";
+    ctx.fillRect(artX, artY, artSize, artSize);
+
+    const side = Math.min(sw, sh);
+    const sx = (sw - side) / 2;
+    const sy = (sh - side) / 2;
+    ctx.drawImage(source, sx, sy, side, side, artX, artY, artSize, artSize);
+    ctx.restore();
+
+    ctx.strokeStyle = card.tierColor;
+    ctx.lineWidth = 3;
+    roundRect(ctx, artX, artY, artSize, artSize, 10);
+    ctx.stroke();
+  };
 
   const draw = () => {
     if (disposed) return;
@@ -153,25 +233,17 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
     ctx.textBaseline = "middle";
     fitText(ctx, card.name, headerX + 16, headerY + headerH / 2 + 1, headerW - 32, 28, 16);
 
-    const artSize = CARD_WIDTH - 76;
-    const artX = 38;
-    const artY = 118;
-
-    ctx.save();
-    roundRect(ctx, artX, artY, artSize, artSize, 10);
-    ctx.clip();
-
-    ctx.fillStyle = "#1b1e1b";
-    ctx.fillRect(artX, artY, artSize, artSize);
-
-    if (loadedImg && loadedImg.complete && loadedImg.naturalWidth > 0) {
-      const iw = loadedImg.naturalWidth;
-      const ih = loadedImg.naturalHeight;
-      const side = Math.min(iw, ih);
-      const sx = (iw - side) / 2;
-      const sy = (ih - side) / 2;
-      ctx.drawImage(loadedImg, sx, sy, side, side, artX, artY, artSize, artSize);
+    if (gifFrames && gifFrames.length > 0) {
+      const frame = gifFrames[currentFrameIndex % gifFrames.length];
+      drawArtworkSource(frame.bitmap, frame.bitmap.width, frame.bitmap.height);
+    } else if (loadedImg && loadedImg.complete && loadedImg.naturalWidth > 0) {
+      drawArtworkSource(loadedImg, loadedImg.naturalWidth, loadedImg.naturalHeight);
     } else {
+      ctx.save();
+      roundRect(ctx, artX, artY, artSize, artSize, 10);
+      ctx.clip();
+      ctx.fillStyle = "#1b1e1b";
+      ctx.fillRect(artX, artY, artSize, artSize);
       ctx.fillStyle = "#777e73";
       ctx.font = '500 18px "DM Mono", monospace';
       ctx.textAlign = "center";
@@ -181,13 +253,13 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
         artX + artSize / 2,
         artY + artSize / 2,
       );
-    }
-    ctx.restore();
+      ctx.restore();
 
-    ctx.strokeStyle = card.tierColor;
-    ctx.lineWidth = 3;
-    roundRect(ctx, artX, artY, artSize, artSize, 10);
-    ctx.stroke();
+      ctx.strokeStyle = card.tierColor;
+      ctx.lineWidth = 3;
+      roundRect(ctx, artX, artY, artSize, artSize, 10);
+      ctx.stroke();
+    }
 
     const statsX = 38;
     const statsY = artY + artSize + 14;
@@ -262,47 +334,80 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
   draw();
 
   if (card.imageUrl) {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => {
-      if (disposed) return;
-      loadedImg = img;
-      draw();
+    const loadStaticFallback = () => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        if (disposed) return;
+        loadedImg = img;
+        draw();
+      };
+      img.onerror = () => {
+        if (disposed) return;
+        if (img.crossOrigin) {
+          const fallbackImg = new Image();
+          fallbackImg.onload = () => {
+            if (disposed) return;
+            loadedImg = fallbackImg;
+            try {
+              draw();
+            } catch {
+              loadedImg = null;
+              imageFailed = true;
+              draw();
+            }
+          };
+          fallbackImg.onerror = () => {
+            if (!disposed) {
+              imageFailed = true;
+              draw();
+            }
+          };
+          fallbackImg.src = card.imageUrl!;
+          return;
+        }
+        imageFailed = true;
+        draw();
+      };
+      img.src = card.imageUrl!;
     };
-    img.onerror = () => {
-      if (disposed) return;
-      if (img.crossOrigin) {
-        const fallbackImg = new Image();
-        fallbackImg.onload = () => {
-          if (disposed) return;
-          loadedImg = fallbackImg;
-          try {
-            draw();
-          } catch {
-            loadedImg = null;
-            imageFailed = true;
-            draw();
-          }
-        };
-        fallbackImg.onerror = () => {
-          if (!disposed) {
-            imageFailed = true;
-            draw();
-          }
-        };
-        fallbackImg.src = card.imageUrl!;
+
+    decodeAnimatedGifFrames(card.imageUrl).then((frames) => {
+      if (disposed) {
+        frames?.forEach((f) => f.bitmap.close());
         return;
       }
-      imageFailed = true;
-      draw();
-    };
-    img.src = card.imageUrl;
+      if (frames && frames.length > 1) {
+        gifFrames = frames;
+        currentFrameIndex = 0;
+        frameElapsedMs = 0;
+        draw();
+      } else {
+        loadStaticFallback();
+      }
+    });
   }
 
   return {
     texture,
+    update: (deltaMs: number) => {
+      if (disposed || !gifFrames || gifFrames.length <= 1) return;
+      frameElapsedMs += deltaMs;
+      const currentFrame = gifFrames[currentFrameIndex];
+      if (frameElapsedMs >= currentFrame.durationMs) {
+        frameElapsedMs %= currentFrame.durationMs;
+        currentFrameIndex = (currentFrameIndex + 1) % gifFrames.length;
+        const nextFrame = gifFrames[currentFrameIndex];
+        drawArtworkSource(nextFrame.bitmap, nextFrame.bitmap.width, nextFrame.bitmap.height);
+        texture.needsUpdate = true;
+      }
+    },
     dispose: () => {
       disposed = true;
+      if (gifFrames) {
+        gifFrames.forEach((f) => f.bitmap.close());
+        gifFrames = null;
+      }
       texture.dispose();
     },
   };

@@ -87,8 +87,12 @@ export function BoosterCardPreview({ card }: { card: BoosterCardData }) {
     window.addEventListener("resize", onResize);
 
     let rafId = 0;
-    const animate = () => {
+    let lastTime = performance.now();
+    const animate = (now: number) => {
       rafId = requestAnimationFrame(animate);
+      const deltaMs = now - lastTime;
+      lastTime = now;
+      cardHandle.update(deltaMs);
       if (autoSpin) {
         rotY += 0.012;
       }
@@ -96,7 +100,7 @@ export function BoosterCardPreview({ card }: { card: BoosterCardData }) {
       cardHandle.group.rotation.x = rotX;
       renderer.render(scene, camera);
     };
-    animate();
+    rafId = requestAnimationFrame(animate);
 
     return () => {
       cancelAnimationFrame(rafId);

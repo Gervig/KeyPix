@@ -542,6 +542,9 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .dice-cell.landed{border-color:#ff6868;opacity:1}
 .dice-cell.landed::after{background:#ff686844}
 .dice-cell.picked{opacity:1;border-color:#d6f25d;z-index:3}
+.dice-cell.cursor{opacity:1;z-index:4;border-color:#fff;box-shadow:0 0 0 3px #ffffffcc,0 0 18px #fff8;animation:diceCursor 1s ease-in-out infinite}
+@keyframes diceCursor{50%{box-shadow:0 0 0 3px #fff,0 0 26px #fffc}}
+@media(prefers-reduced-motion:reduce){.dice-cell.cursor{animation:none}}
 .dice-cell.empty{background:#161816}
 .dice-cell-name{position:absolute;left:2px;right:2px;bottom:2px;background:#111c;border-radius:3px;font-size:10px;line-height:1.1;padding:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dice-cell-check{position:absolute;top:2px;right:4px;color:#d6f25d;font-style:normal;font-weight:700;text-shadow:0 1px 3px #000}

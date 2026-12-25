@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { diceBoard } from "./diceLayout";
 import {
-  blockContains, cellKey, clampAnchor, eligibleFirstRolls, freeChoiceCells, lineCells, secondRollValues, randomBoard, tieredBoard, totalScore,
+  blockContains, cellKey, clampAnchor, eligibleFirstRolls, freeChoiceCells, keyToMove, lineCells, moveAlongLine, moveToLineKind, secondRollValues, randomBoard, tieredBoard, totalScore,
 } from "./diceLogic";
 
 const size = 20;
@@ -62,5 +62,46 @@ describe("rolls", () => {
   });
   it("scores the chosen cards", () => {
     expect(totalScore([cells[3][3], cells[0][0]])).toBe(39 + 33);
+  });
+});
+
+describe("keyboard play", () => {
+  const cells = randomBoard(grid, 5, "7");
+  const none = new Set<string>();
+
+  it("maps WASD and arrow keys to movements, ignoring everything else", () => {
+    expect(["a", "A", "ArrowLeft"].map(keyToMove)).toEqual(["left", "left", "left"]);
+    expect(["d", "ArrowRight"].map(keyToMove)).toEqual(["right", "right"]);
+    expect(["w", "ArrowUp"].map(keyToMove)).toEqual(["up", "up"]);
+    expect(["s", "ArrowDown"].map(keyToMove)).toEqual(["down", "down"]);
+    expect(keyToMove("q")).toBeNull();
+    expect(keyToMove(" ")).toBeNull();
+  });
+  it("horizontal movement selects the row, vertical movement the column", () => {
+    expect(moveToLineKind("left")).toBe("row");
+    expect(moveToLineKind("right")).toBe("row");
+    expect(moveToLineKind("up")).toBe("column");
+    expect(moveToLineKind("down")).toBe("column");
+  });
+  it("moves along a row and ignores the other direction", () => {
+    const row = { kind: "row" as const, index: 2 };
+    expect(moveAlongLine(cells, none, row, { x: 1, y: 2 }, "right")).toEqual({ x: 2, y: 2 });
+    expect(moveAlongLine(cells, none, row, { x: 1, y: 2 }, "left")).toEqual({ x: 0, y: 2 });
+    expect(moveAlongLine(cells, none, row, { x: 1, y: 2 }, "up")).toEqual({ x: 1, y: 2 });
+    expect(moveAlongLine(cells, none, row, { x: 0, y: 2 }, "left")).toEqual({ x: 0, y: 2 });
+    expect(moveAlongLine(cells, none, row, { x: 4, y: 2 }, "right")).toEqual({ x: 4, y: 2 });
+  });
+  it("moves along a column and skips cards that are already taken", () => {
+    const column = { kind: "column" as const, index: 3 };
+    const taken = new Set([cellKey(3, 1), cellKey(3, 2)]);
+    expect(moveAlongLine(cells, taken, column, { x: 3, y: 0 }, "down")).toEqual({ x: 3, y: 3 });
+    expect(moveAlongLine(cells, taken, column, { x: 3, y: 3 }, "up")).toEqual({ x: 3, y: 0 });
+    expect(moveAlongLine(cells, taken, column, { x: 3, y: 3 }, "left")).toEqual({ x: 3, y: 3 });
+  });
+  it("starts from a taken card (the one rolled twice) and moves to the nearest free one", () => {
+    const row = { kind: "row" as const, index: 0 };
+    const taken = new Set([cellKey(2, 0)]);
+    expect(moveAlongLine(cells, taken, row, { x: 2, y: 0 }, "right")).toEqual({ x: 3, y: 0 });
+    expect(moveAlongLine(cells, taken, row, { x: 2, y: 0 }, "left")).toEqual({ x: 1, y: 0 });
   });
 });

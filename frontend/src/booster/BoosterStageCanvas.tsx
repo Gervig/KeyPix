@@ -212,6 +212,7 @@ export function BoosterStageCanvas({
       lastTime = now;
 
       cardHandles.forEach((h) => h.update(deltaMs));
+      packHandle?.update(deltaMs);
 
       if (focusedRef.current !== lastFocused) {
         lastFocused = focusedRef.current;

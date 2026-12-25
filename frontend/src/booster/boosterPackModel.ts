@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { boosterConfig } from "./boosterConfig";
+import { loadPackArt, updatePackArt } from "./boosterPackArt";
 
 export type BoosterPackHandle = {
   root: THREE.Group;
@@ -11,6 +12,8 @@ export type BoosterPackHandle = {
   hasClips: boolean;
   mixer: THREE.AnimationMixer | null;
   playClips: () => void;
+  /** Advances animated custom pack artwork (GIF) */
+  update: (deltaMs: number) => void;
   dispose: () => void;
 };
 
@@ -85,9 +88,9 @@ function createFoilWrapperTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function buildProceduralPackScene(): THREE.Group {
+function buildProceduralPackScene(customArt: THREE.Texture | null): THREE.Group {
   const group = new THREE.Group();
-  const foilTex = createFoilWrapperTexture();
+  const foilTex = customArt ?? createFoilWrapperTexture();
 
   const foilMat = new THREE.MeshPhysicalMaterial({
     map: foilTex,
@@ -149,11 +152,11 @@ function loadTemplate(): Promise<{ scene: THREE.Group; animations: THREE.Animati
   const loader = new GLTFLoader();
   loader.setDRACOLoader(draco);
 
-  loadingPromise = new Promise((resolve) => {
+  loadingPromise = loadPackArt().then((art) => new Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[]; isCustom: boolean }>((resolve) => {
     loader.load(
       boosterConfig.packModelUrl,
       (gltf) => {
-        const foilTex = createFoilWrapperTexture();
+        const foilTex = art?.texture ?? createFoilWrapperTexture();
         gltf.scene.traverse((child) => {
           if ((child as THREE.Light).isLight || (child as THREE.Camera).isCamera) {
             child.visible = false;
@@ -190,14 +193,14 @@ function loadTemplate(): Promise<{ scene: THREE.Group; animations: THREE.Animati
       undefined,
       () => {
         cachedPackTemplate = {
-          scene: buildProceduralPackScene(),
+          scene: buildProceduralPackScene(art?.texture ?? null),
           animations: [],
           isCustom: false,
         };
         resolve(cachedPackTemplate);
       },
     );
-  });
+  }));
 
   return loadingPromise;
 }
@@ -253,6 +256,7 @@ export async function createBoosterPackInstance(): Promise<BoosterPackHandle> {
     isCustomModel: template.isCustom,
     hasClips: actions.length > 0,
     mixer,
+    update: updatePackArt,
     playClips: () => {
       actions.forEach((a) => {
         a.reset();

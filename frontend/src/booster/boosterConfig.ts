@@ -7,6 +7,8 @@ export type BoosterModelConfig = {
   packScale: number;
   /** Initial Euler rotation [x, y, z] in radians to face the camera */
   packRotation: [number, number, number];
+  /** Custom pack artwork, without extension. png/jpg/jpeg/webp/gif are tried in that order; falls back to the generated wrapper when none exists */
+  packImageBase: string;
   /** Number of cards drawn per booster pack */
   cardsPerPack: number;
   /** Holographic shine over the card artwork on rare cards */
@@ -28,6 +30,7 @@ export type BoosterHoloConfig = {
 export const boosterConfig: BoosterModelConfig = {
   packModelUrl: "/models/booster/booster_pack.glb",
   cardModelUrl: null,
+  packImageBase: "/models/booster/images/booster_image",
   packScale: 1.0,
   packRotation: [0, 0, 0],
   cardsPerPack: 5,

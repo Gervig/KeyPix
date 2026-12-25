@@ -217,3 +217,5 @@ docs/diamond_tier_list.xlsx
 
 # git patches
 *.patch
+# Personal booster pack artwork (frontend/public/models/booster/images/booster_image.*)
+frontend/public/models/booster/images/

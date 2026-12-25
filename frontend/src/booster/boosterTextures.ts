@@ -123,7 +123,7 @@ export type DynamicCardTextureHandle = {
   dispose: () => void;
 };
 
-type DecodedGifFrame = {
+export type DecodedGifFrame = {
   bitmap: ImageBitmap;
   durationMs: number;
 };
@@ -132,7 +132,7 @@ type DecodedGifFrame = {
  * Decodes all frames of an animated GIF using the browser's built-in WebCodecs ImageDecoder API.
  * Returns null if ImageDecoder is unsupported, CORS blocks fetch, or the GIF has <= 1 frame.
  */
-async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFrame[] | null> {
+export async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFrame[] | null> {
   const DecoderCtor = (globalThis as unknown as { ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
     decode: (opts: { frameIndex: number }) => Promise<{ image: VideoFrame }>;
     tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };

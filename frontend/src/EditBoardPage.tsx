@@ -6,6 +6,7 @@ import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLa
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
+import { boardPercent, compareContexts, CONTEXT_SORT_LABELS, type ContextSortDirection, type ContextSortKey } from "./contextSort";
 import { cleanContextInput, contextInputProblem, contextRenames } from "./contextRename";
 
 
@@ -69,6 +70,36 @@ const BoardSlot = memo(function BoardSlot({ name, row, col, tier, points, hue, m
   );
 });
 
+type RangeFilterProps = {
+  label: string; min: number; max: number; step: number; low: number; high: number;
+  format: (value: number) => string; isDefault: boolean;
+  onLow: (value: number) => void; onHigh: (value: number) => void; onReset: () => void;
+  ariaMin: string; ariaMax: string; resetLabel: string;
+};
+
+/** Two-thumb range slider with a reset-to-default button. */
+function RangeFilter({ label, min, max, step, low, high, format, isDefault, onLow, onHigh, onReset, ariaMin, ariaMax, resetLabel }: RangeFilterProps) {
+  const span = Math.max(1, max - min);
+  return (
+    <div className="context-card-range">
+      <div className="context-card-range-label">
+        <span className="context-range-title">
+          {label}
+          <button type="button" className="context-range-reset" aria-label={resetLabel} title={resetLabel} disabled={isDefault} onClick={onReset}>
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.600" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800" /><path d="M20 4v5h-5" /></svg>
+          </button>
+        </span>
+        <strong>{format(low)}–{format(high)}</strong>
+      </div>
+      <div className="context-range-track">
+        <div className="context-range-fill" style={{ left: `${((low - min) / span) * 100}%`, right: `${100 - ((high - min) / span) * 100}%` }} />
+        <input type="range" min={min} max={max} step={step} value={low} aria-label={ariaMin} onChange={(event) => onLow(Number(event.target.value))} />
+        <input type="range" min={min} max={max} step={step} value={high} aria-label={ariaMax} onChange={(event) => onHigh(Number(event.target.value))} />
+      </div>
+    </div>
+  );
+}
+
 export function EditBoardPage() {
   const boardApi = useBoard();
   const saved = boardApi.board;
@@ -84,7 +115,9 @@ export function EditBoardPage() {
   const [search, setSearch] = useState("");
   const [todoSearch, setTodoSearch] = useState("");
   const [contextFilter, setContextFilter] = useState("");
-  const [contextSort, setContextSort] = useState<"count-desc" | "count-asc" | "name">("count-asc");
+  const [contextSort, setContextSort] = useState<{ key: ContextSortKey; direction: ContextSortDirection }>({ key: "amount", direction: "low" }); // starts as before: fewest cards first
+  const [contextMinPercent, setContextMinPercent] = useState(0);
+  const [contextMaxPercent, setContextMaxPercent] = useState(100);
   const [expandedContexts, setExpandedContexts] = useState<Set<string>>(new Set());
   const [contextMinCards, setContextMinCards] = useState(0);
   const [contextMaxCards, setContextMaxCards] = useState(1);
@@ -445,13 +478,18 @@ export function EditBoardPage() {
         const onBoard = cards.filter((name) => boardNames.has(name)).length;
         return onBoard >= contextMinCards && onBoard <= contextMaxCards;
       })
+      .filter(([, cards]) => {
+        const percent = boardPercent({ total: cards.length, onBoard: cards.filter((name) => boardNames.has(name)).length });
+        return percent >= contextMinPercent && percent <= contextMaxPercent;
+      })
       .filter(([, cards]) => !onlyContextsWithBoardCards || cards.some((name) => boardNames.has(name)))
-      .sort(([contextA, cardsA], [contextB, cardsB]) => {
-        if (contextSort === "name") return contextA.localeCompare(contextB);
-        if (contextSort === "count-asc") return cardsA.length - cardsB.length || contextA.localeCompare(contextB);
-        return cardsB.length - cardsA.length || contextA.localeCompare(contextB);
-      });
-  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, onlyContextsWithBoardCards]);
+      .sort(([contextA, cardsA], [contextB, cardsB]) => compareContexts(
+        { name: contextA, total: cardsA.length, onBoard: cardsA.filter((name) => boardNames.has(name)).length },
+        { name: contextB, total: cardsB.length, onBoard: cardsB.filter((name) => boardNames.has(name)).length },
+        contextSort.key,
+        contextSort.direction,
+      ));
+  }, [draft, overrides, contextFilter, contextSort, contextMinCards, contextMaxCards, contextMinPercent, contextMaxPercent, onlyContextsWithBoardCards]);
 
   if (!draft) return <section className="edit-board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load board."}</p></section>;
   const size = draft.grid.length;
@@ -749,37 +787,38 @@ export function EditBoardPage() {
             <strong>{contextGroups.length} contexts</strong>
           </div>
           <div className="context-metrics-controls">
-            <div className="context-card-range">
-              <div className="context-card-range-label">
-                <span>Cards on board</span>
-                <strong>{contextMinCards}–{contextMaxCards}</strong>
-              </div>
-              <div className="context-range-track">
-                <div
-                  className="context-range-fill"
-                  style={{
-                    left: `${(contextMinCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
-                    right: `${100 - (contextMaxCards / Math.max(1, contextBoardCountLimit)) * 100}%`,
-                  }}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={contextBoardCountLimit}
-                  value={contextMinCards}
-                  aria-label="Minimum cards per context"
-                  onChange={(event) => setContextMinCards(Math.min(Number(event.target.value), contextMaxCards))}
-                />
-                <input
-                  type="range"
-                  min={0}
-                  max={contextBoardCountLimit}
-                  value={contextMaxCards}
-                  aria-label="Maximum cards per context"
-                  onChange={(event) => setContextMaxCards(Math.max(Number(event.target.value), contextMinCards))}
-                />
-              </div>
-            </div>
+            <RangeFilter
+              label="Cards on board"
+              min={0}
+              max={contextBoardCountLimit}
+              step={1}
+              low={contextMinCards}
+              high={contextMaxCards}
+              format={(value) => String(value)}
+              isDefault={contextMinCards === 0 && contextMaxCards === contextBoardCountLimit}
+              onLow={(value) => setContextMinCards(Math.min(value, contextMaxCards))}
+              onHigh={(value) => setContextMaxCards(Math.max(value, contextMinCards))}
+              onReset={() => { setContextMinCards(0); setContextMaxCards(contextBoardCountLimit); }}
+              ariaMin="Minimum cards per context"
+              ariaMax="Maximum cards per context"
+              resetLabel="Reset cards on board range"
+            />
+            <RangeFilter
+              label="Percentage on board"
+              min={0}
+              max={100}
+              step={5}
+              low={contextMinPercent}
+              high={contextMaxPercent}
+              format={(value) => `${value}%`}
+              isDefault={contextMinPercent === 0 && contextMaxPercent === 100}
+              onLow={(value) => setContextMinPercent(Math.min(value, contextMaxPercent))}
+              onHigh={(value) => setContextMaxPercent(Math.max(value, contextMinPercent))}
+              onReset={() => { setContextMinPercent(0); setContextMaxPercent(100); }}
+              ariaMin="Minimum percentage of cards on board"
+              ariaMax="Maximum percentage of cards on board"
+              resetLabel="Reset percentage range"
+            />
             <label className="context-board-filter">
               <input
                 type="checkbox"
@@ -799,14 +838,24 @@ export function EditBoardPage() {
                 >
                   {contextGroups.length > 0 && contextGroups.every(([context]) => expandedContexts.has(context)) ? "Collapse all" : "Expand all"}
                 </button>
-            <label>
-              Sort
-              <select value={contextSort} onChange={(event) => setContextSort(event.target.value as "count-desc" | "count-asc" | "name")}>
-                <option value="count-desc">Most cards</option>
-                <option value="count-asc">Fewest cards</option>
-                <option value="name">Context name</option>
-              </select>
-            </label>
+            <div className="context-sort">
+              <label>
+                Sort
+                <select value={contextSort.key} onChange={(event) => setContextSort({ key: event.target.value as ContextSortKey, direction: "high" })}>
+                  {(Object.keys(CONTEXT_SORT_LABELS) as ContextSortKey[]).map((key) => <option key={key} value={key}>{CONTEXT_SORT_LABELS[key]}</option>)}
+                </select>
+              </label>
+              <button
+                type="button"
+                className={`context-sort-direction ${contextSort.direction}`}
+                aria-label={contextSort.direction === "high" ? "Sorted highest first, click to reverse" : "Sorted lowest first, click to reverse"}
+                title={contextSort.direction === "high" ? "Highest first (click to reverse)" : "Lowest first (click to reverse)"}
+                onClick={() => setContextSort((current) => ({ ...current, direction: current.direction === "high" ? "low" : "high" }))}
+              >
+                <b className="sort-arrow up">▲</b>
+                <b className="sort-arrow down">▼</b>
+              </button>
+            </div>
             <div className="context-filter-field">
             <input
               value={contextFilter}

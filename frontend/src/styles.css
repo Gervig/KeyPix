@@ -733,10 +733,11 @@ div.fate-slot-body{cursor:default}
 .maze-pin svg{width:100%;height:100%;display:block}
 .maze-fs-topright .maze-pin-toolbar{justify-content:flex-end;padding:6px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
 
-.edit-jump{position:sticky;top:0;z-index:60;display:flex;gap:6px;overflow-x:auto;margin:-28px 0 12px;padding:10px 0;background:#111211ee;backdrop-filter:blur(4px);border-bottom:1px solid #30352e}
-.edit-jump button{flex:none;background:none;border:1px solid transparent;color:#969d92;border-radius:5px;padding:7px 12px;cursor:pointer;font:11px "DM Mono",monospace}
-.edit-jump button:hover{color:#d6f25d;background:#1b1e1b}
-.edit-jump button.active{color:#d6f25d;border-color:#4a5145;background:#20231f}
+.edit-jump{position:sticky;top:0;z-index:60;display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-28px 0 12px;padding:10px 0;background:#111211ee;backdrop-filter:blur(4px);border-bottom:1px solid #30352e}
+.edit-jump-links{display:flex;gap:6px;overflow-x:auto;min-width:0}
+.edit-jump-links button{flex:none;background:none;border:1px solid transparent;color:#969d92;border-radius:5px;padding:7px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.edit-jump-links button:hover{color:#d6f25d;background:#1b1e1b}
+.edit-jump-links button.active{color:#d6f25d;border-color:#4a5145;background:#20231f}
 .edit-jump-target{scroll-margin-top:64px}
 .context-group-head{display:flex;align-items:center;gap:8px;padding-right:9px}
 .context-group-head .context-group-toggle{flex:1;min-width:0;width:auto}
@@ -766,3 +767,13 @@ div.fate-slot-body{cursor:default}
 .sort-arrow{color:#4a4f47;transition:color .12s,text-shadow .12s}
 .context-sort-direction.high .sort-arrow.up{color:#4ade5a;text-shadow:0 0 8px #4ade5a88}
 .context-sort-direction.low .sort-arrow.down{color:#ff5a5a;text-shadow:0 0 8px #ff5a5a88}
+
+.edit-jump-dock{position:relative;flex:none;display:flex;align-items:center;gap:6px}
+.edit-jump-dock .dock-toggle,.edit-jump-dock .dock-save{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:7px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.edit-jump-dock .dock-toggle b{color:#fff;margin:0 2px}
+.edit-jump-dock .dock-toggle i{font-style:normal}
+.edit-jump-dock .dock-save{background:#d6f25d;color:#111;border-color:#d6f25d}
+.edit-jump-dock .dock-save:disabled{opacity:.4;cursor:not-allowed}
+.edit-jump-dock-panel{position:absolute;top:calc(100% + 10px);right:0;width:min(640px,92vw);max-height:60vh;overflow:auto;z-index:70;border-radius:8px;box-shadow:0 14px 40px #000b}
+.edit-jump-dock-panel .staged-changes{margin-bottom:0}
+@media(max-width:700px){.edit-jump{flex-wrap:wrap}}

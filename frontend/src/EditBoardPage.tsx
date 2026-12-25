@@ -131,6 +131,9 @@ export function EditBoardPage() {
   const [renameError, setRenameError] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
   const [activeSection, setActiveSection] = useState("edit-board");
+  const [changesInView, setChangesInView] = useState(true); // is the staged changes list itself on screen?
+  const [dockOpen, setDockOpen] = useState(false); // the staged changes panel in the sticky bar
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const [activeContextAdd, setActiveContextAdd] = useState<string | null>(null);
   const [contextCardName, setContextCardName] = useState("");
   const [images, setImages] = useState<Record<string, { image_url?: string; thumbnail_url?: string } | null>>({});
@@ -155,6 +158,27 @@ export function EditBoardPage() {
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const pointerRef = useRef({ x: -1000, y: -1000 });
   const dragRef = useRef<{ held: Held; startX: number; startY: number; moved: boolean } | null>(null);
+
+  // The staged changes list moves into the sticky bar (collapsed) while the real list is scrolled out of view.
+  const hasStagedChanges = ops.length > 0;
+  useEffect(() => {
+    if (!hasStagedChanges) { setChangesInView(true); return; }
+    const element = document.getElementById("edit-changes");
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setChangesInView(entry.isIntersecting), { rootMargin: "-64px 0px 0px 0px" });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [hasStagedChanges, !!draft]);
+  const dockVisible = hasStagedChanges && !changesInView;
+  useEffect(() => { if (!dockVisible) setDockOpen(false); }, [dockVisible]);
+  useEffect(() => {
+    if (!dockOpen) return;
+    const onDown = (event: MouseEvent) => { if (!dockRef.current?.contains(event.target as Node)) setDockOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setDockOpen(false); };
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
+  }, [dockOpen]);
 
   const jumpSections = [
     { id: "edit-board", label: "Board" },
@@ -676,13 +700,34 @@ export function EditBoardPage() {
     : [];
 
 
+  const stagedList = (
+    <StagedChanges
+      ops={ops}
+      size={size}
+      dependents={dependents}
+      onRevert={revertOp}
+      onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
+    />
+  );
+
   return (
     <section className="edit-board-page">
       <div className="edit-jump" role="navigation" aria-label="Jump to a section">
-        <button type="button" className={activeSection === "" ? "active" : ""} onClick={() => jumpTo(null)}>↑ Top</button>
-        {jumpSections.map((section) => (
-          <button type="button" key={section.id} className={activeSection === section.id ? "active" : ""} onClick={() => jumpTo(section.id)}>{section.label}</button>
-        ))}
+        <div className="edit-jump-links">
+          <button type="button" className={activeSection === "" ? "active" : ""} onClick={() => jumpTo(null)}>↑ Top</button>
+          {jumpSections.map((section) => (
+            <button type="button" key={section.id} className={activeSection === section.id ? "active" : ""} onClick={() => jumpTo(section.id)}>{section.label}</button>
+          ))}
+        </div>
+        {dockVisible && (
+          <div className="edit-jump-dock" ref={dockRef}>
+            <button type="button" className="dock-toggle" aria-expanded={dockOpen} onClick={() => setDockOpen((open) => !open)}>
+              Staged changes <b>{ops.length}</b> <i aria-hidden="true">{dockOpen ? "▴" : "▾"}</i>
+            </button>
+            <button type="button" className="dock-save" onClick={save} disabled={!changes.length}>Save changes ({changes.length})</button>
+            {dockOpen && <div className="edit-jump-dock-panel">{stagedList}</div>}
+          </div>
+        )}
       </div>
       <header className="edit-toolbar edit-jump-target" id="edit-board">
         <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Find on board…" aria-label="Find card on board" />
@@ -703,13 +748,7 @@ export function EditBoardPage() {
         <span>Board {countFilled(draft.grid)}/{size * size}</span>
         <span>TODO {draft.todos.length}</span>
       </header>
-      {ops.length > 0 && <div id="edit-changes" className="edit-jump-target"><StagedChanges
-        ops={ops}
-        size={size}
-        dependents={dependents}
-        onRevert={revertOp}
-        onHover={(op) => setHighlight(op ? (op.to ? `${op.to.row}:${op.to.col}` : op.from ? `${op.from.row}:${op.from.col}` : "") : "")}
-      /></div>}
+      {ops.length > 0 && <div id="edit-changes" className="edit-jump-target">{stagedList}</div>}
       {banner && <div className="edit-banner">{banner}<button type="button" onClick={() => boardApi.reload().then(() => setBanner(""))}>Reload</button><button type="button" onClick={() => setBanner("")}>Keep editing</button></div>}
       <div className="edit-board-layout">
         <div className="edit-diamond-area">

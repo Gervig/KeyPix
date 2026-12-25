@@ -787,3 +787,17 @@ div.fate-slot-body{cursor:default}
 .booster-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:11px "DM Mono",monospace;color:#969d92}
 .booster-meta code{color:#d6f25d}
 .booster-stage-placeholder{border:1px solid #30352e;border-radius:10px;background:#171917;padding:36px;text-align:center;color:#969d92}
+.booster-preview-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.booster-preview-stage{border:1px solid #30352e;border-radius:10px;background:radial-gradient(circle at center,#1d221b 0%,#111211 100%);padding:16px;display:flex;flex-direction:column;align-items:center}
+.booster-card-canvas{width:100%;height:460px;cursor:grab}
+.booster-card-canvas:active{cursor:grabbing}
+.booster-preview-hint{margin:8px 0 0;font:11px "DM Mono",monospace;color:#969d92}
+.booster-preview-controls{border:1px solid #30352e;border-radius:10px;background:#171917;padding:20px;display:flex;flex-direction:column;gap:12px}
+.booster-preview-context{margin:0;color:#969d92;font-size:14px}
+.booster-stat-pills{display:flex;gap:8px;flex-wrap:wrap;font:700 12px "DM Mono",monospace}
+.booster-stat-pills span{border:1px solid #4a5145;border-radius:5px;padding:6px 10px;background:#111211}
+.booster-stat-pills .pts{border-color:#d6f25d;color:#d6f25d}
+.booster-preview-buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.booster-preview-buttons button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:9px 6px;cursor:pointer;font:11px "DM Mono",monospace}
+.booster-step-note{margin:8px 0 0;font:11px/1.5 "DM Mono",monospace;color:#777e73}
+@media(max-width:860px){.booster-preview-layout{grid-template-columns:1fr}.booster-card-canvas{height:380px}}

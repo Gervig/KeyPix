@@ -14,6 +14,10 @@ describe("context sorting", () => {
     expect(sorted("amount", "high")).toEqual(["Doom", "Zelda", "Halo", "Sonic"]);
     expect(sorted("amount", "low")).toEqual(["Sonic", "Halo", "Doom", "Zelda"]);
   });
+  it("cards on board: most on the board first by default, ties by name", () => {
+    expect(sorted("onBoard", "high")).toEqual(["Zelda", "Doom", "Halo", "Sonic"]);
+    expect(sorted("onBoard", "low")).toEqual(["Sonic", "Halo", "Doom", "Zelda"]);
+  });
   it("percentage: highest share first by default", () => {
     expect(sorted("percentage", "high")).toEqual(["Zelda", "Doom", "Halo", "Sonic"]);
     expect(sorted("percentage", "low")).toEqual(["Sonic", "Halo", "Doom", "Zelda"]);

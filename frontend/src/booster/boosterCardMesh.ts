@@ -91,31 +91,18 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
   const frontHandle = createCardFrontTexture(card);
   const backTexture = getCardBackTexture();
 
-  const frontMaterial = new THREE.MeshStandardMaterial({
-    map: frontHandle.texture,
-    emissive: new THREE.Color(0xffffff),
-    emissiveMap: frontHandle.texture,
-    emissiveIntensity: 0.65,
-    roughness: 0.45,
-    metalness: 0.05,
-  });
+  // Unlit faces: the card art is shown in its true sRGB colours, whatever the scene lights and tone mapping do.
+  const frontMaterial = new THREE.MeshBasicMaterial({ map: frontHandle.texture, toneMapped: false });
 
   const edgeMaterial = new THREE.MeshStandardMaterial({
     color: new THREE.Color(card.tierColor),
     emissive: new THREE.Color(card.tierColor),
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
-    metalness: 0.75,
+    emissiveIntensity: 0.18,
+    roughness: 0.3,
+    metalness: 0.7,
   });
 
-  const backMaterial = new THREE.MeshStandardMaterial({
-    map: backTexture,
-    emissive: new THREE.Color(0xffffff),
-    emissiveMap: backTexture,
-    emissiveIntensity: 0.5,
-    roughness: 0.45,
-    metalness: 0.05,
-  });
+  const backMaterial = new THREE.MeshBasicMaterial({ map: backTexture, toneMapped: false });
 
   const mesh = new THREE.Mesh(geometry, [frontMaterial, edgeMaterial, backMaterial]);
   mesh.castShadow = true;

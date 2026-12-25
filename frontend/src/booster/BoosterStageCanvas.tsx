@@ -55,22 +55,22 @@ export function BoosterStageCanvas({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; // softened: lower exposure, and the unlit card faces opt out of tone mapping (toneMapped: false)
+    renderer.toneMappingExposure = 0.9;
     container.appendChild(renderer.domElement);
 
-    const ambient = new THREE.AmbientLight(0xffffff, 1.1);
+    const ambient = new THREE.AmbientLight(0xffffff, 0.55);
     scene.add(ambient);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.1);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
     keyLight.position.set(3, 4.5, 5);
     scene.add(keyLight);
 
-    const neonRim = new THREE.PointLight(0xd6f25d, 4.5, 14);
+    const neonRim = new THREE.PointLight(0xd6f25d, 2.4, 14);
     neonRim.position.set(-2.6, 1.8, 2.5);
     scene.add(neonRim);
 
-    const coolFill = new THREE.PointLight(0x26cad9, 2.8, 14);
+    const coolFill = new THREE.PointLight(0x26cad9, 1.5, 14);
     coolFill.position.set(2.8, -1.6, 2.2);
     scene.add(coolFill);
 
@@ -278,10 +278,12 @@ export function BoosterStageCanvas({
           let targetRotX = 0;
 
           if (isFocused) {
+            // Centered and a little lower/closer-in than before, so the whole card (incl. the stats box) is on screen;
+            // the status bar sits at the top of the stage while inspecting.
             targetX = 0;
-            targetY = 0.1;
-            targetZ = 2.65;
-            targetScale = 1.18;
+            targetY = 0.22; // lifted so the status pill / Next pack row at the bottom never covers the card
+            targetZ = 2.2;
+            targetScale = 1.0;
             targetRotZ = 0;
             targetRotY = inspectRotY;
             targetRotX = inspectRotX;

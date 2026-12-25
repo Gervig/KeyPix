@@ -90,6 +90,29 @@ export function getCardBackTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * An image loaded without CORS headers taints any canvas it is drawn on: the canvas still looks fine, but WebGL then
+ * throws a SecurityError in texImage2D and the card front stays black. A canvas can never be un-tainted, so the
+ * image is first drawn onto a throw-away 1x1 canvas and read back with getImageData. If that throws, the image is
+ * unusable as a texture and must not touch the card canvas at all.
+ */
+const API_BASE: string = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+
+function isCanvasSafe(source: CanvasImageSource): boolean {
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = 1;
+    probe.height = 1;
+    const probeCtx = probe.getContext("2d");
+    if (!probeCtx) return false;
+    probeCtx.drawImage(source, 0, 0, 1, 1);
+    probeCtx.getImageData(0, 0, 1, 1);
+    return true;
+  } catch {
+    return false; // SecurityError: tainted
+  }
+}
+
 export type DynamicCardTextureHandle = {
   texture: THREE.CanvasTexture;
   /** Call inside requestAnimationFrame with delta milliseconds to advance animated GIF frames */
@@ -186,6 +209,15 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
     ctx.drawImage(source, sx, sy, side, side, artX, artY, artSize, artSize);
     ctx.restore();
 
+    // Belt and braces: if the card canvas somehow got tainted anyway, the texture upload would fail (black card).
+    // Fall back to "no image" and repaint the whole card (frame, title, context, tier, points) without the artwork.
+    if (!isCanvasSafe(canvas)) {
+      loadedImg = null;
+      gifFrames = null;
+      imageFailed = true;
+      throw new Error("tainted card canvas");
+    }
+
     ctx.strokeStyle = card.tierColor;
     ctx.lineWidth = 3;
     roundRect(ctx, artX, artY, artSize, artSize, 10);
@@ -194,6 +226,18 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
 
   const draw = () => {
     if (disposed) return;
+    try {
+      paint();
+    } catch {
+      // The artwork could not be drawn safely: repaint without it, in the "unavailable" state.
+      loadedImg = null;
+      imageFailed = true;
+      paint();
+    }
+    texture.needsUpdate = true;
+  };
+
+  const paint = () => {
 
     ctx.fillStyle = "#111211";
     ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
@@ -327,8 +371,6 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
     ctx.fillStyle = "#d6f25d";
     ctx.font = '700 22px "DM Mono", monospace';
     ctx.fillText(`${card.points} PTS`, ptsX + 12, badgeY + 24);
-
-    texture.needsUpdate = true;
   };
 
   draw();
@@ -337,37 +379,41 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
     const loadStaticFallback = () => {
       const img = new Image();
       img.crossOrigin = "anonymous";
+      // Many image hosts send no CORS headers, which would taint the canvas. In that case the image is
+      // loaded again through the backend's same-origin thumbnail endpoint, which is always canvas-safe.
+      const loadViaProxy = () => {
+        if (!/^https?:\/\//i.test(card.imageUrl!)) {
+          imageFailed = true;
+          draw();
+          return;
+        }
+        const proxied = new Image();
+        proxied.crossOrigin = "anonymous";
+        proxied.onload = () => {
+          if (disposed) return;
+          if (isCanvasSafe(proxied)) loadedImg = proxied;
+          else imageFailed = true;
+          draw();
+        };
+        proxied.onerror = () => {
+          if (disposed) return;
+          imageFailed = true;
+          draw();
+        };
+        proxied.src = `${API_BASE}/api/v1/images/thumb?url=${encodeURIComponent(card.imageUrl!)}&size=512`;
+      };
       img.onload = () => {
         if (disposed) return;
-        loadedImg = img;
-        draw();
+        if (isCanvasSafe(img)) {
+          loadedImg = img;
+          draw();
+        } else {
+          loadViaProxy();
+        }
       };
       img.onerror = () => {
         if (disposed) return;
-        if (img.crossOrigin) {
-          const fallbackImg = new Image();
-          fallbackImg.onload = () => {
-            if (disposed) return;
-            loadedImg = fallbackImg;
-            try {
-              draw();
-            } catch {
-              loadedImg = null;
-              imageFailed = true;
-              draw();
-            }
-          };
-          fallbackImg.onerror = () => {
-            if (!disposed) {
-              imageFailed = true;
-              draw();
-            }
-          };
-          fallbackImg.src = card.imageUrl!;
-          return;
-        }
-        imageFailed = true;
-        draw();
+        loadViaProxy();
       };
       img.src = card.imageUrl!;
     };

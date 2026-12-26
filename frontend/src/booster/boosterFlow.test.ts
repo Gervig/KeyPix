@@ -75,9 +75,11 @@ describe("browsing the stack", () => {
     expect(revealing).toMatchObject({ finalRevealing: true, revealToken: 1 });
   });
 
-  it("lines everything up when the reveal is complete", () => {
+  it("stays on the revealed card, where the user can go back, and one more step lines everything up", () => {
     const state = run([{ type: "next", count: COUNT }, { type: "revealComplete" }], lastCard());
-    expect(state).toMatchObject({ phase: "revealed", finalRevealed: true, finalRevealing: false, focusedIndex: null });
+    expect(state).toMatchObject({ phase: "browsing", cursor: LAST, finalRevealed: true, finalRevealing: false });
+    expect(run([{ type: "prev" }], state).cursor).toBe(LAST - 1);
+    expect(run([{ type: "next", count: COUNT }], state)).toMatchObject({ phase: "revealed", finalRevealed: true, focusedIndex: null });
   });
 
   it("a stray 'revealComplete' does nothing", () => {
@@ -173,6 +175,7 @@ describe("full runs", () => {
       { type: "emerged" },
       ...Array.from({ length: COUNT }, () => ({ type: "next", count: COUNT }) as FlowAction),
       { type: "revealComplete" },
+      { type: "next", count: COUNT },
     ]);
     expect(state).toMatchObject({ phase: "revealed", finalRevealed: true, focusedIndex: null });
     expect(state.revealToken).toBe(1);

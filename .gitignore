@@ -219,3 +219,6 @@ docs/diamond_tier_list.xlsx
 *.patch
 # Personal booster pack artwork (frontend/public/models/booster/images/booster_image.*)
 frontend/public/models/booster/images/
+# Your own booster sound effects (frontend/public/sounds/custom/); the generated defaults in sounds/default/ ARE committed
+frontend/public/sounds/custom/*
+!frontend/public/sounds/custom/README.md

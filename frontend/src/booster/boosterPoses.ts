@@ -78,7 +78,7 @@ export function stackPose(rel: number, peek: number): Pose {
   if (rel > 0) {
     // Not viewed yet: stacked right behind the front card, only a hint of the edges showing.
     const level = Math.min(rel, STACK_VISIBLE_LEVELS);
-    return { x: peek * level, y: BROWSE_POSE.y + peek * 1.5 * level, z: BROWSE_POSE.z - 0.09 * rel, s: 1, ...zero };
+    return { x: peek * level, y: BROWSE_POSE.y + peek * 1.5 * level, z: BROWSE_POSE.z - 0.2 - 0.09 * (rel - 1), s: 1, ...zero };
   }
   // Already viewed: waiting just off the left edge of the stage, so "previous" can slide it back in.
   return { x: -7 - 0.2 * (-rel - 1), y: BROWSE_POSE.y - 0.15, z: BROWSE_POSE.z + 0.12, s: 0.92, rx: 0, ry: 0, rz: 0.32 };

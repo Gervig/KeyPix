@@ -61,7 +61,8 @@ export function boosterFlowReducer(state: FlowState, action: FlowAction): FlowSt
       if (state.cursor < last) return { ...state, cursor: state.cursor + 1 };
       // One more step to the right on the face-down final card reveals it.
       if (!state.finalRevealed) return { ...state, finalRevealing: true, revealToken: state.revealToken + 1 };
-      return state;
+      // Already revealed: one more step lines all the cards up.
+      return { ...state, phase: "revealed", focusedIndex: null };
     }
 
     case "prev":
@@ -83,9 +84,8 @@ export function boosterFlowReducer(state: FlowState, action: FlowAction): FlowSt
 
     case "revealComplete": {
       if (!state.finalRevealing) return state;
-      const done = { ...state, finalRevealing: false, finalRevealed: true };
-      // Browsing ends once every card has been seen: line them all up.
-      return state.phase === "browsing" ? { ...done, phase: "revealed", focusedIndex: null } : done;
+      // While browsing we stay on the revealed card (the user can still go back); stepping on lines everything up.
+      return { ...state, finalRevealing: false, finalRevealed: true };
     }
 
     case "focus": {

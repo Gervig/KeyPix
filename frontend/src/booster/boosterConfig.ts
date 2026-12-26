@@ -23,6 +23,22 @@ export type BoosterModelConfig = {
   reveal: BoosterRevealConfig;
   /** Tier coloured glow around the face-down final card */
   finalGlow: BoosterFinalGlowConfig;
+  /** Sound effects (your own files in public/sounds/custom override the generated defaults) */
+  sound: BoosterSoundConfig;
+};
+
+export type BoosterSoundConfig = {
+  enabled: boolean;
+  /** Master volume (0-1) */
+  volume: number;
+  /** Your own files: <customFolder>/<name>.<ext>. Git-ignored, tried first. */
+  customFolder: string;
+  /** The generated fallbacks: <fallbackFolder>/<name>.wav. Committed. */
+  fallbackFolder: string;
+  /** File extensions tried in the custom folder, in order */
+  extensions: string[];
+  /** Per-sound volume multipliers (default 1), e.g. { reveal_boom: 0.6 } */
+  gains: Record<string, number>;
 };
 
 export type BoosterOpeningConfig = {
@@ -90,6 +106,14 @@ export const boosterConfig: BoosterModelConfig = {
   opening: { tearHeight: 0.91, tearJaggedness: 0.012, stackPeek: 0.04 },
   reveal: { enabled: true, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 },
   finalGlow: { enabled: true, idleGlow: 0, embers: true },
+  sound: {
+    enabled: true,
+    volume: 0.7,
+    customFolder: "/sounds/custom",
+    fallbackFolder: "/sounds/default",
+    extensions: ["wav", "mp3", "ogg"],
+    gains: {},
+  },
 };
 
 /**

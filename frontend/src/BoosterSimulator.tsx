@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { installAudioUnlock, isMuted, play, preloadSounds, setMuted, subscribeMuted } from "./booster/boosterAudio";
 import { boosterConfig, buildBoosterCardData, type BoosterCardData } from "./booster/boosterConfig";
 import { BoosterStageCanvas } from "./booster/BoosterStageCanvas";
 import { boosterFlowReducer, initialFlowState, spaceAction } from "./booster/boosterFlow";
@@ -29,6 +30,32 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
   const { phase, cursor, finalRevealed, finalRevealing, revealToken, focusedIndex } = flow;
   const [packsOpened, setPacksOpened] = useState(0);
   const [usingCustomPack, setUsingCustomPack] = useState<boolean | null>(null);
+  const muted = useSyncExternalStore(subscribeMuted, isMuted, () => false);
+
+  useEffect(() => {
+    preloadSounds();
+    return installAudioUnlock();
+  }, []);
+
+  // Interface sounds (the animation's own sounds are played by the stage).
+  const lastCursor = useRef(cursor);
+  const lastPhaseRef = useRef(phase);
+  const lastFocus = useRef(focusedIndex);
+  const lastPackId = useRef(packId);
+  useEffect(() => {
+    if (phase === "browsing" && lastPhaseRef.current === "browsing" && cursor !== lastCursor.current) {
+      play(cursor > lastCursor.current ? "card_next" : "card_prev");
+    }
+    if (phase === "revealed" && lastPhaseRef.current !== "revealed") play("lineup_fan");
+    if (focusedIndex !== lastFocus.current && phase === "revealed") {
+      play(focusedIndex !== null ? "card_inspect" : "card_release");
+    }
+    if (packId !== lastPackId.current) play("pack_appear");
+    lastCursor.current = cursor;
+    lastPhaseRef.current = phase;
+    lastFocus.current = focusedIndex;
+    lastPackId.current = packId;
+  }, [phase, cursor, focusedIndex, packId]);
 
   useEffect(() => {
     let active = true;
@@ -242,6 +269,16 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
               </>
             )}
 
+            <button
+              type="button"
+              className="dice-mute booster-mute"
+              aria-label={muted ? "Unmute sound effects" : "Mute sound effects"}
+              title={muted ? "Unmute sound effects" : "Mute sound effects"}
+              onClick={() => setMuted(!muted)}
+            >
+              {muted ? "🔇" : "🔊"}
+            </button>
+
             <div className="booster-stage-overlay-bottom">
               {phase === "sealed" && (
                 <button type="button" className="booster-cta" onClick={triggerOpenPack}>
@@ -261,6 +298,11 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
                   <span className="booster-status-pill">
                     {finalRevealing ? (
                       "Revealing..."
+                    ) : cursor === count - 1 && !finalHidden ? (
+                      <>
+                        <strong>Final card</strong> · <kbd className="key-hint">←</kbd> back, or{" "}
+                        <kbd className="key-hint">→</kbd> / <kbd className="key-hint">Space</kbd> for all cards
+                      </>
                     ) : atFinalCard ? (
                       <>
                         <strong>Final card</strong> · press <kbd className="key-hint">→</kbd> or click it to reveal

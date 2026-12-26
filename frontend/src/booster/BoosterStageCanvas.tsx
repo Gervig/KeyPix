@@ -1,3 +1,5 @@
+import { isLooping, play, playCue, playRevealSounds, startLoop, stopLoop } from "./boosterAudio";
+import { ripCues } from "./boosterSoundPlan";
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -224,6 +226,9 @@ export function BoosterStageCanvas({
     let finalShown = finalRevealedRef.current; // the last card is face-up
     let revealing = false;
     let hoverFinal = false;
+    let wasHoverFinal = false;
+    const ripList = ripCues();
+    let ripCueIdx = 0;
     let lastRevealToken = revealTokenRef.current;
     let revealT = 0; // seconds since the reveal started
     let revealTilt = 0; // the pointer tilt the card had when the reveal started, eased out so nothing snaps
@@ -234,6 +239,7 @@ export function BoosterStageCanvas({
       packGone = true;
       tornOff = true;
       emergeReported = true;
+      ripCueIdx = ripList.length;
     }
     let tiltX = 0;
     let tiltY = 0;
@@ -407,7 +413,10 @@ export function BoosterStageCanvas({
             revealing = true;
             revealT = 0;
             revealTilt = poses[last].ry - Math.PI;
-            fx.start(makeRevealPlan(rarity, boosterConfig.reveal));
+            const plan = makeRevealPlan(rarity, boosterConfig.reveal);
+            fx.start(plan);
+            stopLoop(0.15);
+            playRevealSounds(plan);
           } else {
             // Reveal effects are switched off: just turn the card over.
             finalShown = true;
@@ -417,6 +426,16 @@ export function BoosterStageCanvas({
             }, 450);
           }
         }
+      }
+
+      // Sounds of the scripted opening; a skip silences the cues that are left.
+      if (phase === "ripping" && packHandle) {
+        while (ripCueIdx < ripList.length && openT >= ripList[ripCueIdx].at) {
+          playCue({ ...ripList[ripCueIdx], at: 0 });
+          ripCueIdx += 1;
+        }
+      } else if (phase !== "sealed") {
+        ripCueIdx = ripList.length;
       }
 
       // Skipping (or an earlier hand-over) leaves the scripted opening behind: the pack just drops away.
@@ -608,6 +627,12 @@ export function BoosterStageCanvas({
           if (phase === "browsing") target = cursor === last ? 1 : 0;
           else if (phase === "revealed") target = hoverFinal ? 1 : glowCfg.idleGlow;
         }
+        const glowing = target > 0.05 && !finalShown && !revealing;
+        if (glowing && !isLooping()) startLoop("final_glow", 0.3 + 0.4 * rarity);
+        else if (!glowing && isLooping()) stopLoop(0.3);
+        const hoverNow = hoverFinal && glowing;
+        if (hoverNow && !wasHoverFinal) play("hover_shimmer", { gain: 0.5 + 0.4 * rarity });
+        wasHoverFinal = hoverNow;
         aura.setTarget(target);
         aura.setBoost(frame ? frame.auraBoost : 1);
         aura.update(dt, now, { x: finalX, y: finalY, z: finalZ, s: finalS, ry: finalRy, rz: finalRz });
@@ -634,6 +659,7 @@ export function BoosterStageCanvas({
       window.removeEventListener("resize", applyViewport);
       packHandle?.dispose();
       cardHandles.forEach((h) => h.dispose());
+      stopLoop(0.1);
       aura?.dispose();
       fx?.dispose();
       tearSparks.dispose();

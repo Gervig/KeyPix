@@ -815,12 +815,28 @@ div.fate-slot-body{cursor:default}
 .booster-status-pill strong{color:#d6f25d}
 .booster-cta{background:#d6f25d;color:#111;border:0;border-radius:6px;padding:11px 18px;font-weight:700;cursor:pointer;box-shadow:0 8px 26px #0009}
 .booster-cta .key-hint{color:#111;border-color:#11111166}
+.booster-cta:disabled{opacity:.45;cursor:default}
 .booster-pull-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .booster-pull-chip{display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#171917;border:1px solid #30352e;border-left-width:4px;border-radius:7px;padding:10px 12px;color:#e9e8e5;text-align:left;cursor:pointer;transition:transform .12s,background .12s}
 .booster-pull-chip:hover,.booster-pull-chip.active{background:#222720;transform:translateY(-2px)}
 .booster-pull-chip .chip-tier{font:700 10px "DM Mono",monospace}
 .booster-pull-chip strong{font-size:13px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
 .booster-pull-chip small{font:10px "DM Mono",monospace;color:#969d92}
+.booster-cta.ghost{background:#111211cc;color:#d6f25d;border:1px solid #4a5145;box-shadow:none;backdrop-filter:blur(6px)}
+.booster-cta.ghost .key-hint{color:#d6f25d;border-color:#d6f25d66}
+.booster-status-pill .key-hint{margin:0 2px;padding:0 5px;opacity:.85}
+.booster-nav-btn{position:absolute;top:50%;transform:translateY(-50%);width:54px;height:54px;border-radius:50%;border:1px solid #4a5145;background:#111211cc;color:#d6f25d;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);transition:background .12s,border-color .12s,box-shadow .12s,opacity .12s}
+.booster-nav-btn.left{left:14px}
+.booster-nav-btn.right{right:14px}
+@media (max-width:560px){.booster-nav-btn{width:42px;height:42px}.booster-nav-btn.left{left:6px}.booster-nav-btn.right{right:6px}}
+.booster-nav-btn:hover:not(:disabled){background:#20231f;border-color:#d6f25d;box-shadow:0 0 18px #d6f25d44}
+.booster-nav-btn:disabled{opacity:.28;cursor:default}
+.booster-nav-btn.reveal{border-color:#d6f25d;animation:boosterNavPulse 1.3s ease-in-out infinite}
+@keyframes boosterNavPulse{0%,100%{box-shadow:0 0 0 0 #d6f25d55}50%{box-shadow:0 0 22px 6px #d6f25d55}}
+.booster-pull-chip.mystery{border-style:dashed;border-color:#4a5145}
+.booster-pull-chip.mystery .chip-tier{color:#969d92}
+.booster-pull-chip:disabled{cursor:default;opacity:.7}
+@media(prefers-reduced-motion:reduce){.booster-nav-btn.reveal{animation:none}}
 .booster-focus-banner{display:flex;justify-content:space-between;align-items:center;gap:16px;border:1px solid #d6f25d;border-radius:8px;background:#171917;padding:14px 18px}
 .booster-focus-banner h3{margin:0;font-size:20px}
 .booster-focus-banner h3 span{color:#969d92;font-weight:400}

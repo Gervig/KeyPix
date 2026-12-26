@@ -14,7 +14,15 @@ Drop your downloaded or Blender-edited `.glb` / `.gltf` booster pack models into
 Put your own image or animated GIF in `frontend/public/models/booster/images/` and name it `booster_image` with one of
 these extensions (checked in this order): `png`, `jpg`, `jpeg`, `webp`, `gif`.
 
-- It replaces the generated KeyPix wrapper on the pack (works for the `.glb` model and the procedural fallback).
+- On the `.glb` pack it fills the inner window only (`packWindowMaterial` in `boosterConfig.ts`); on the procedural fallback it replaces the whole front.
+- The small K icon, title and subtitle are drawn over the image; turn any of them off with `packOverlay` in `boosterConfig.ts`.
 - A portrait image (about 2:3, e.g. 1024x1536) fits best; other shapes are centre-cropped to fill.
 - If no file is present, the generated wrapper is used.
 - The `images/` folder is listed in `.gitignore`, so your artwork stays local. Reload the page after adding or changing it.
+
+## Opening animation (optional tweaks)
+`opening`, `reveal` and `finalGlow` in `frontend/src/booster/boosterConfig.ts` control how the pack opens:
+- `opening.tearHeight` / `opening.tearJaggedness` — where the top of the pack rips off and how jagged the edge is.
+- `opening.stackPeek` — how much of the cards stacked behind the front card peeks out (0 = a single card).
+- `reveal` — the last card's reveal: `enabled`, `minIntensity` (strength for the lowest tier; tier 1 is always full), `curve` (higher keeps the big effects for the rarest tiers), `cameraShake`, `speed`.
+- `finalGlow` — the tier-coloured glow around the face-down last card: `enabled`, `idleGlow` (glow strength in the line-up while the mouse is away), `embers`.

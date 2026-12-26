@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { boosterConfig, buildBoosterCardData, type BoosterCardData } from "./booster/boosterConfig";
-import { BoosterStageCanvas, type PackPhase } from "./booster/BoosterStageCanvas";
+import { BoosterStageCanvas } from "./booster/BoosterStageCanvas";
+import { boosterFlowReducer, initialFlowState, spaceAction } from "./booster/boosterFlow";
 import { assetUrl, type ImageResult } from "./imageShared";
 import { useSpaceKey } from "./useSpaceKey";
 
@@ -24,11 +25,10 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
 
   const [packId, setPackId] = useState(1);
   const [drawnIds, setDrawnIds] = useState<string[]>([]);
-  const [phase, setPhase] = useState<PackPhase>("sealed");
-  const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
+  const [flow, dispatch] = useReducer(boosterFlowReducer, initialFlowState);
+  const { phase, cursor, finalRevealed, finalRevealing, revealToken, focusedIndex } = flow;
   const [packsOpened, setPacksOpened] = useState(0);
   const [usingCustomPack, setUsingCustomPack] = useState<boolean | null>(null);
-  const ripTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -93,44 +93,79 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
       .filter((c): c is BoosterCardData => Boolean(c));
   }, [drawnIds, cardById]);
 
-  useEffect(() => {
-    return () => {
-      if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
-    };
-  }, []);
+  const count = packCards.length;
 
   const triggerOpenPack = useCallback(() => {
-    if (phase !== "sealed" || packCards.length === 0) return;
-    setPhase("ripping");
-    setFocusedIndex(null);
-    if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
-    ripTimerRef.current = window.setTimeout(() => {
-      setPhase("revealed");
-      setPacksOpened((c) => c + 1);
-    }, 750);
-  }, [phase, packCards.length]);
+    if (phase !== "sealed" || count === 0) return;
+    dispatch({ type: "open", count });
+    setPacksOpened((c) => c + 1);
+  }, [phase, count]);
+
+  const skipToLineup = useCallback(() => dispatch({ type: "skip" }), []);
+  const stepNext = useCallback(() => dispatch({ type: "next", count }), [count]);
+  const stepPrev = useCallback(() => dispatch({ type: "prev" }), []);
+  const requestReveal = useCallback(() => dispatch({ type: "requestReveal", count }), [count]);
+  const selectCard = useCallback((index: number | null) => dispatch({ type: "focus", index, count }), [count]);
+  const handleEmerged = useCallback(() => dispatch({ type: "emerged" }), []);
+  const handleFinalRevealed = useCallback(() => dispatch({ type: "revealComplete" }), []);
 
   const spawnNextPack = useCallback(() => {
-    if (ripTimerRef.current !== null) window.clearTimeout(ripTimerRef.current);
-    setFocusedIndex(null);
-    setPhase("sealed");
+    dispatch({ type: "reset" });
     setDrawnIds(drawPackCards(allCards, boosterConfig.cardsPerPack).map((c) => c.id));
     setPackId((id) => id + 1);
   }, [allCards]);
 
-  useSpaceKey(
-    packCards.length === 0
-      ? null
-      : phase === "sealed"
-      ? triggerOpenPack
-      : phase === "revealed"
-      ? spawnNextPack
-      : () => undefined,
-    { phase: phase === "revealed" ? "end" : "run", armDelayMs: phase === "revealed" ? 400 : 0 },
-  );
+  const onSpace = useCallback(() => {
+    switch (spaceAction(flow)) {
+      case "open":
+        triggerOpenPack();
+        break;
+      case "skip":
+        skipToLineup();
+        break;
+      case "reveal":
+        requestReveal();
+        break;
+      case "next":
+        spawnNextPack();
+        break;
+      default:
+        break;
+    }
+  }, [flow, triggerOpenPack, skipToLineup, requestReveal, spawnNextPack]);
 
-  const totalPackPoints = packCards.reduce((sum, c) => sum + c.points, 0);
+  // The mash guard keeps a quick second tap from skipping straight past what was just shown.
+  useSpaceKey(count === 0 ? null : onSpace, {
+    phase: `${phase}:${finalRevealed ? 1 : 0}`,
+    armDelayMs: phase === "revealed" ? 400 : phase === "ripping" ? 700 : phase === "browsing" ? 250 : 0,
+  });
+
+  // Browsing the stack: A / D or the left / right arrow keys.
+  useEffect(() => {
+    if (phase !== "browsing") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.matches("input, textarea, select") || target.isContentEditable)) return;
+      const key = event.key.toLowerCase();
+      if (key === "arrowright" || key === "d") {
+        event.preventDefault();
+        stepNext();
+      } else if (key === "arrowleft" || key === "a") {
+        event.preventDefault();
+        stepPrev();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase, stepNext, stepPrev]);
+
+  // The last card stays a secret (including its points) until it has been turned over.
+  const finalHidden = !finalRevealed;
+  const totalPackPoints = packCards.reduce((sum, c, i) => (i === count - 1 && finalHidden ? sum : sum + c.points), 0);
   const focusedCard = focusedIndex !== null ? packCards[focusedIndex] ?? null : null;
+  const showFocusBanner = focusedCard !== null && !(focusedIndex === count - 1 && finalHidden);
+  const atFinalCard = phase === "browsing" && cursor === count - 1 && finalHidden;
 
   return (
     <section className="booster-page">
@@ -168,11 +203,44 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
               packId={packId}
               cards={packCards}
               phase={phase}
+              browseIndex={cursor}
               focusedIndex={focusedIndex}
-              onRipComplete={triggerOpenPack}
-              onSelectCard={setFocusedIndex}
+              finalRevealed={finalRevealed}
+              revealToken={revealToken}
+              onOpenRequest={triggerOpenPack}
+              onEmergeComplete={handleEmerged}
+              onSelectCard={selectCard}
+              onRequestReveal={requestReveal}
+              onFinalRevealed={handleFinalRevealed}
               onPackModelStatus={setUsingCustomPack}
             />
+
+            {phase === "browsing" && (
+              <>
+                <button
+                  type="button"
+                  className="booster-nav-btn left"
+                  aria-label="Previous card"
+                  disabled={cursor === 0 || finalRevealing}
+                  onClick={stepPrev}
+                >
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={`booster-nav-btn right${atFinalCard ? " reveal" : ""}`}
+                  aria-label={atFinalCard ? "Reveal final card" : "Next card"}
+                  disabled={finalRevealing}
+                  onClick={stepNext}
+                >
+                  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                    <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </>
+            )}
 
             <div className="booster-stage-overlay-bottom">
               {phase === "sealed" && (
@@ -180,14 +248,55 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
                   Rip open pack <kbd className="key-hint">Space</kbd>
                 </button>
               )}
-              {phase === "ripping" && <span className="booster-status-pill">Unsealing foil...</span>}
+              {phase === "ripping" && (
+                <div className="booster-revealed-actions">
+                  <span className="booster-status-pill">Unsealing foil...</span>
+                  <button type="button" className="booster-cta ghost" onClick={skipToLineup}>
+                    Skip <kbd className="key-hint">Space</kbd>
+                  </button>
+                </div>
+              )}
+              {phase === "browsing" && (
+                <div className="booster-revealed-actions">
+                  <span className="booster-status-pill">
+                    {finalRevealing ? (
+                      "Revealing..."
+                    ) : atFinalCard ? (
+                      <>
+                        <strong>Final card</strong> · press <kbd className="key-hint">→</kbd> or click it to reveal
+                      </>
+                    ) : (
+                      <>
+                        Card <strong>{cursor + 1}</strong> of {count} · <kbd className="key-hint">←</kbd>
+                        <kbd className="key-hint">→</kbd> or <kbd className="key-hint">A</kbd>
+                        <kbd className="key-hint">D</kbd> to browse
+                      </>
+                    )}
+                  </span>
+                  {!finalRevealing && (
+                    <button type="button" className="booster-cta ghost" onClick={skipToLineup}>
+                      Skip to all cards <kbd className="key-hint">Space</kbd>
+                    </button>
+                  )}
+                </div>
+              )}
               {phase === "revealed" && (
                 <div className="booster-revealed-actions">
                   <span className="booster-status-pill">
-                    Pack Total: <strong>{totalPackPoints} PTS</strong> · Click a card to inspect &amp; drag to spin
+                    {finalRevealing ? (
+                      "Revealing..."
+                    ) : finalHidden ? (
+                      <>
+                        Pack Total: <strong>??? PTS</strong> · One card is still face-down: click it or press Space to reveal
+                      </>
+                    ) : (
+                      <>
+                        Pack Total: <strong>{totalPackPoints} PTS</strong> · Click a card to inspect &amp; drag to spin
+                      </>
+                    )}
                   </span>
-                  <button type="button" className="booster-cta" onClick={spawnNextPack}>
-                    Next pack ↻ <kbd className="key-hint">Space</kbd>
+                  <button type="button" className="booster-cta" disabled={finalRevealing} onClick={spawnNextPack}>
+                    Next pack ↻ {!finalHidden && <kbd className="key-hint">Space</kbd>}
                   </button>
                 </div>
               )}
@@ -196,25 +305,39 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
 
           {phase === "revealed" && (
             <div className="booster-pull-strip" aria-label="Cards pulled from this pack">
-              {packCards.map((card, idx) => (
-                <button
-                  type="button"
-                  key={card.id}
-                  className={`booster-pull-chip ${focusedIndex === idx ? "active" : ""}`}
-                  style={{ borderColor: card.tierColor }}
-                  onClick={() => setFocusedIndex(focusedIndex === idx ? null : idx)}
-                >
-                  <span className="chip-tier" style={{ color: card.tierColor }}>
-                    T{card.tier}
-                  </span>
-                  <strong>{card.name}</strong>
-                  <small>{card.points} pts</small>
-                </button>
-              ))}
+              {packCards.map((card, idx) => {
+                const hidden = idx === count - 1 && finalHidden;
+                return (
+                  <button
+                    type="button"
+                    key={card.id}
+                    className={`booster-pull-chip ${focusedIndex === idx ? "active" : ""} ${hidden ? "mystery" : ""}`}
+                    style={hidden ? undefined : { borderColor: card.tierColor }}
+                    disabled={finalRevealing}
+                    onClick={() => selectCard(focusedIndex === idx ? null : idx)}
+                  >
+                    {hidden ? (
+                      <>
+                        <span className="chip-tier">T?</span>
+                        <strong>Mystery card</strong>
+                        <small>Click to reveal</small>
+                      </>
+                    ) : (
+                      <>
+                        <span className="chip-tier" style={{ color: card.tierColor }}>
+                          T{card.tier}
+                        </span>
+                        <strong>{card.name}</strong>
+                        <small>{card.points} pts</small>
+                      </>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {focusedCard && (
+          {focusedCard && showFocusBanner && (
             <div className="booster-focus-banner" style={{ borderColor: focusedCard.tierColor }}>
               <div>
                 <p className="eyebrow" style={{ color: focusedCard.tierColor }}>
@@ -226,7 +349,7 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
               </div>
               <div className="booster-focus-right">
                 <strong>{focusedCard.points} PTS</strong>
-                <button type="button" onClick={() => setFocusedIndex(null)}>
+                <button type="button" onClick={() => selectCard(null)}>
                   Return to fan
                 </button>
               </div>

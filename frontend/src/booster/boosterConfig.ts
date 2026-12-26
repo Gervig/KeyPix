@@ -17,6 +17,41 @@ export type BoosterModelConfig = {
   cardsPerPack: number;
   /** Holographic shine over the card artwork on rare cards */
   holo: BoosterHoloConfig;
+  /** How the pack opens: where the top tears off and how the cards stack up afterwards */
+  opening: BoosterOpeningConfig;
+  /** The reveal animation of the final (highest tier) card */
+  reveal: BoosterRevealConfig;
+  /** Tier coloured glow around the face-down final card */
+  finalGlow: BoosterFinalGlowConfig;
+};
+
+export type BoosterOpeningConfig = {
+  /** Where the top of the pack tears off, as a fraction of the pack height measured from the bottom (0-1) */
+  tearHeight: number;
+  /** How jagged the torn edge is (0 = straight cut), in fractions of the pack height */
+  tearJaggedness: number;
+  /** How far the not-yet-viewed cards peek out behind the front card, in world units (0 = a single card, no edges) */
+  stackPeek: number;
+};
+
+export type BoosterRevealConfig = {
+  enabled: boolean;
+  /** Intensity of the reveal for the lowest possible tier (0-1); tier 1 is always 1 */
+  minIntensity: number;
+  /** Above 1 keeps the big effects for the rarest tiers; 1 scales linearly with the tier */
+  curve: number;
+  /** Shake the camera on the burst (scaled by intensity) */
+  cameraShake: boolean;
+  /** Multiplies every duration of the reveal (2 = twice as fast) */
+  speed: number;
+};
+
+export type BoosterFinalGlowConfig = {
+  enabled: boolean;
+  /** Glow strength (0-1) the face-down card has in the line-up while the mouse is not over it */
+  idleGlow: number;
+  /** Small embers drifting up around the glowing card */
+  embers: boolean;
 };
 
 export type BoosterPackOverlayConfig = {
@@ -52,6 +87,9 @@ export const boosterConfig: BoosterModelConfig = {
   packRotation: [0, 0, 0],
   cardsPerPack: 5,
   holo: { enabled: true, maxTier: 10, intensity: 0.26, sparkle: 0.6, glare: 0.28 },
+  opening: { tearHeight: 0.91, tearJaggedness: 0.012, stackPeek: 0.04 },
+  reveal: { enabled: true, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 },
+  finalGlow: { enabled: true, idleGlow: 0, embers: true },
 };
 
 /**
@@ -67,25 +105,34 @@ const TIER_GRADIENT_STOPS: Array<[number, [number, number, number]]> = [
 ];
 
 /**
+ * Samples the tier gradient. `t` runs from 0 (lowest tier, blue) to 1 (tier 1, gold); returns 0-255 channels.
+ */
+export function gradientRgbAt(t: number): [number, number, number] {
+  const clamped = Math.max(0, Math.min(1, t));
+  for (let i = 0; i < TIER_GRADIENT_STOPS.length - 1; i += 1) {
+    const [t0, c0] = TIER_GRADIENT_STOPS[i];
+    const [t1, c1] = TIER_GRADIENT_STOPS[i + 1];
+    if (clamped >= t0 && clamped <= t1) {
+      const localT = (clamped - t0) / (t1 - t0);
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * localT),
+        Math.round(c0[1] + (c1[1] - c0[1]) * localT),
+        Math.round(c0[2] + (c1[2] - c0[2]) * localT),
+      ];
+    }
+  }
+  return [217, 187, 38];
+}
+
+/**
  * Returns an `rgb(r, g, b)` color string for a given tier (1 = highest tier, maxTier = lowest tier).
  */
 export function tierGradientColor(tier: number, maxTier = 39): string {
   const clamped = Math.max(1, Math.min(maxTier, tier));
   // Normalize so low tier (maxTier) = 0.0 (blue) and high tier (1) = 1.0 (yellow)
   const t = maxTier <= 1 ? 1 : (maxTier - clamped) / (maxTier - 1);
-
-  for (let i = 0; i < TIER_GRADIENT_STOPS.length - 1; i += 1) {
-    const [t0, c0] = TIER_GRADIENT_STOPS[i];
-    const [t1, c1] = TIER_GRADIENT_STOPS[i + 1];
-    if (t >= t0 && t <= t1) {
-      const localT = (t - t0) / (t1 - t0);
-      const r = Math.round(c0[0] + (c1[0] - c0[0]) * localT);
-      const g = Math.round(c0[1] + (c1[1] - c0[1]) * localT);
-      const b = Math.round(c0[2] + (c1[2] - c0[2]) * localT);
-      return `rgb(${r}, ${g}, ${b})`;
-    }
-  }
-  return "rgb(217, 187, 38)";
+  const [r, g, b] = gradientRgbAt(t);
+  return `rgb(${r}, ${g}, ${b})`;
 }
 
 export type BoosterCardData = {

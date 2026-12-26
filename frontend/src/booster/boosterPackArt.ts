@@ -50,6 +50,48 @@ export function loadPackArt(): Promise<PackArt | null> {
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, ART_WIDTH, ART_HEIGHT);
         ctx.drawImage(source, (ART_WIDTH - dw) / 2, (ART_HEIGHT - dh) / 2, dw, dh);
+        drawOverlay();
+      };
+
+      const drawOverlay = () => {
+        const o = boosterConfig.packOverlay;
+        if (!o.logo && !o.title && !o.subtitle) return;
+        const k = ART_WIDTH / 512; // the overlay is laid out on the 512x768 wrapper grid
+        ctx.save();
+        ctx.scale(k, k);
+        if (o.shadow) {
+          ctx.shadowColor = "rgba(0, 0, 0, 0.85)";
+          ctx.shadowBlur = 10;
+        }
+        if (o.logo) {
+          ctx.save();
+          ctx.translate(256, 360);
+          ctx.rotate(Math.PI / 4);
+          ctx.fillStyle = "rgba(17, 20, 17, 0.55)";
+          ctx.strokeStyle = "#d6f25d";
+          ctx.lineWidth = 8;
+          ctx.fillRect(-105, -105, 210, 210);
+          ctx.strokeRect(-105, -105, 210, 210);
+          ctx.restore();
+          ctx.fillStyle = "#d6f25d";
+          ctx.font = '700 84px "Space Grotesk", sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("K", 256, 355);
+        }
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (o.title) {
+          ctx.fillStyle = "#e9e8e5";
+          ctx.font = '700 32px "Space Grotesk", sans-serif';
+          ctx.fillText("KEYPIX", 256, 535);
+        }
+        if (o.subtitle) {
+          ctx.fillStyle = "#d6f25d";
+          ctx.font = '500 16px "DM Mono", monospace';
+          ctx.fillText("BOOSTER PACK · 5 CARDS", 256, 575);
+        }
+        ctx.restore();
       };
 
       const texture = new THREE.CanvasTexture(canvas);

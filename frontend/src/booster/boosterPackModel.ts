@@ -156,7 +156,8 @@ function loadTemplate(): Promise<{ scene: THREE.Group; animations: THREE.Animati
     loader.load(
       boosterConfig.packModelUrl,
       (gltf) => {
-        const foilTex = art?.texture ?? createFoilWrapperTexture();
+        const foilTex = createFoilWrapperTexture();
+        const windowName = boosterConfig.packWindowMaterial;
         gltf.scene.traverse((child) => {
           if ((child as THREE.Light).isLight || (child as THREE.Camera).isCamera) {
             child.visible = false;
@@ -168,15 +169,20 @@ function loadTemplate(): Promise<{ scene: THREE.Group; animations: THREE.Animati
           const mats = ([] as THREE.Material[]).concat(mesh.material);
           mats.forEach((m) => {
             const std = m as THREE.MeshPhysicalMaterial;
+            // The custom image only replaces the pack's inner window; the wrapper keeps the generated foil.
+            const customWindow = !!art && std.name === windowName;
             if ("ior" in std) std.ior = 1.5;
-            if (!std.map) {
+            if (customWindow) {
+              std.map = art!.texture;
+              std.color.setHex(0xffffff);
+            } else if (!std.map) {
               std.map = foilTex;
               std.color.setHex(0xffffff);
             }
-            if ("metalness" in std) std.metalness = Math.max(std.metalness ?? 0, 0.72);
-            if ("roughness" in std) std.roughness = Math.min(std.roughness ?? 0.5, 0.26);
+            if ("metalness" in std) std.metalness = customWindow ? 0.3 : Math.max(std.metalness ?? 0, 0.72);
+            if ("roughness" in std) std.roughness = customWindow ? 0.3 : Math.min(std.roughness ?? 0.5, 0.26);
             if ("iridescence" in std) {
-              std.iridescence = 0.85;
+              std.iridescence = customWindow ? 0.3 : 0.85;
               std.iridescenceIOR = 1.45;
             }
             std.needsUpdate = true;

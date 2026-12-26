@@ -9,10 +9,25 @@ export type BoosterModelConfig = {
   packRotation: [number, number, number];
   /** Custom pack artwork, without extension. png/jpg/jpeg/webp/gif are tried in that order; falls back to the generated wrapper when none exists */
   packImageBase: string;
+  /** Name of the GLB material that is the pack's inner window; only this surface gets the custom image */
+  packWindowMaterial: string;
+  /** What is drawn over the custom pack image (the generated wrapper already has these built in) */
+  packOverlay: BoosterPackOverlayConfig;
   /** Number of cards drawn per booster pack */
   cardsPerPack: number;
   /** Holographic shine over the card artwork on rare cards */
   holo: BoosterHoloConfig;
+};
+
+export type BoosterPackOverlayConfig = {
+  /** Small diamond "K" icon in the middle of the window */
+  logo: boolean;
+  /** "KEYPIX" title text */
+  title: boolean;
+  /** "BOOSTER PACK · 5 CARDS" subtitle */
+  subtitle: boolean;
+  /** Soft dark shadow behind the overlay so it stays readable on bright images */
+  shadow: boolean;
 };
 
 export type BoosterHoloConfig = {
@@ -31,6 +46,8 @@ export const boosterConfig: BoosterModelConfig = {
   packModelUrl: "/models/booster/booster_pack.glb",
   cardModelUrl: null,
   packImageBase: "/models/booster/images/booster_image",
+  packWindowMaterial: "Material.003",
+  packOverlay: { logo: true, title: true, subtitle: true, shadow: true },
   packScale: 1.0,
   packRotation: [0, 0, 0],
   cardsPerPack: 5,

@@ -17,4 +17,12 @@ describe("mysteryIndices", () => {
   it("handles a pack where everything is special", () => {
     expect(mysteryIndices(pack(5, 4, 3, 2, 1), 10)).toEqual([0, 1, 2, 3, 4]);
   });
+  it("never counts a TODO card, even on a board so small that its tier is within the limit", () => {
+    const cards = [
+      { tier: 6, isTodo: true },
+      { tier: 5, isTodo: false },
+      { tier: 3 },
+    ];
+    expect(mysteryIndices(cards, 10)).toEqual([1, 2]);
+  });
 });

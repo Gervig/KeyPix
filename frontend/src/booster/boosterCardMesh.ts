@@ -113,7 +113,7 @@ export function buildBoosterCardMesh(card: BoosterCardData): BoosterCardMeshHand
   group.add(mesh);
 
   let holo: HoloOverlayHandle | null = null;
-  if (cardHasHolo(card.tier)) {
+  if (!card.isTodo && cardHasHolo(card.tier)) {
     holo = buildHoloOverlay(0.018);
     group.add(holo.mesh);
   }

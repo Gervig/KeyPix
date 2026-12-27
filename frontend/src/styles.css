@@ -845,3 +845,20 @@ div.fate-slot-body{cursor:default}
 .booster-focus-right button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:8px 12px;cursor:pointer;font:11px "DM Mono",monospace}
 .booster-mute{position:absolute;top:12px;right:12px;z-index:5;background:#20231fcc;backdrop-filter:blur(4px)}
 .booster-mute:hover{border-color:#d6f25d}
+/* Pack selection (the ring of packs) */
+.booster-stage-shell{min-height:min(66vh,620px)}
+.booster-carousel-layer{position:absolute;inset:0;transition:opacity .35s ease}
+.booster-carousel-layer.passive{pointer-events:none}
+.booster-carousel-layer.fading{opacity:0}
+.booster-carousel-canvas{width:100%;height:100%;cursor:default;touch-action:none}
+.booster-carousel-canvas canvas{display:block}
+.booster-select-info{position:absolute;top:18px;left:72px;right:72px;text-align:center;pointer-events:none;text-shadow:0 2px 14px #000c}
+.booster-select-info .eyebrow{margin:0 0 4px;color:#d6f25d}
+.booster-select-info h2{margin:0;font-size:clamp(22px,3.4vw,34px);line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.booster-select-info,.booster-revealed-actions{transition:opacity .3s ease}
+.booster-select-info.leaving,.booster-revealed-actions.leaving{opacity:0}
+.booster-select-detail{margin:6px 0 0;font:11px "DM Mono",monospace;color:#b4baaf}
+.booster-packbar{position:absolute;top:12px;left:12px;z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 80px)}
+.booster-packbar .booster-status-pill{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.booster-cta.small{padding:8px 12px;font-size:12px;white-space:nowrap}
+@media (max-width:560px){.booster-select-info{left:56px;right:56px}}

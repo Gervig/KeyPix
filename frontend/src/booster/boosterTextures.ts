@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { BoosterCardData } from "./boosterConfig";
+import { tierLabel, type BoosterCardData } from "./boosterConfig";
 
 const CARD_WIDTH = 512;
 const CARD_HEIGHT = 768;
@@ -99,9 +99,9 @@ export function getCardBackTexture(): THREE.CanvasTexture {
  * image is first drawn onto a throw-away 1x1 canvas and read back with getImageData. If that throws, the image is
  * unusable as a texture and must not touch the card canvas at all.
  */
-const API_BASE: string = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
+export const API_BASE: string = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
 
-function isCanvasSafe(source: CanvasImageSource): boolean {
+export function isCanvasSafe(source: CanvasImageSource): boolean {
   try {
     const probe = document.createElement("canvas");
     probe.width = 1;
@@ -357,7 +357,7 @@ export function createCardFrontTexture(card: BoosterCardData): DynamicCardTextur
 
     ctx.fillStyle = card.tierColor;
     ctx.font = '700 22px "DM Mono", monospace';
-    ctx.fillText(`T${card.tier}`, statsX + 26, badgeY + 24);
+    ctx.fillText(tierLabel(card), statsX + 26, badgeY + 24);
 
     const ptsX = statsX + 14 + halfW + 16;
     ctx.fillStyle = "rgba(214, 242, 93, 0.12)";

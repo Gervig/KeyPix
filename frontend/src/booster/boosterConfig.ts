@@ -7,11 +7,9 @@ export type BoosterModelConfig = {
   packScale: number;
   /** Initial Euler rotation [x, y, z] in radians to face the camera */
   packRotation: [number, number, number];
-  /** Custom pack artwork, without extension. png/jpg/jpeg/webp/gif are tried in that order; falls back to the generated wrapper when none exists */
-  packImageBase: string;
   /** Name of the GLB material that is the pack's inner window; only this surface gets the custom image */
   packWindowMaterial: string;
-  /** What is drawn over the custom pack image (the generated wrapper already has these built in) */
+  /** What is drawn over a pack image (the generated wrapper already has these built in); each pack kind can override it in boosterPacksConfig.ts */
   packOverlay: BoosterPackOverlayConfig;
   /** Number of cards drawn per booster pack */
   cardsPerPack: number;
@@ -79,7 +77,7 @@ export type BoosterFinalGlowConfig = {
 export type BoosterPackOverlayConfig = {
   /** Small diamond "K" icon in the middle of the window */
   logo: boolean;
-  /** "KEYPIX" title text */
+  /** Title text ("KEYPIX", or the context name on a context pack) */
   title: boolean;
   /** "BOOSTER PACK · 5 CARDS" subtitle */
   subtitle: boolean;
@@ -102,7 +100,6 @@ export type BoosterHoloConfig = {
 export const boosterConfig: BoosterModelConfig = {
   packModelUrl: "/models/booster/booster_pack.glb",
   cardModelUrl: null,
-  packImageBase: "/models/booster/images/booster_image",
   packWindowMaterial: "Material.003",
   packOverlay: { logo: true, title: true, subtitle: true, shadow: true },
   packScale: 1.0,
@@ -175,7 +172,17 @@ export type BoosterCardData = {
   points: number;
   tierColor: string;
   imageUrl: string | null;
+  /** A TODO card: it is not on the board, so it has no tier of its own and is worth 0 points */
+  isTodo: boolean;
 };
+
+/** Colour of TODO cards (they are not on the tier gradient) */
+export const TODO_TIER_COLOR = "rgb(138, 146, 134)";
+
+/** "T12" for a board card, "TODO" for a card that is not on the board */
+export function tierLabel(card: Pick<BoosterCardData, "tier" | "isTodo">): string {
+  return card.isTodo ? "TODO" : `T${card.tier}`;
+}
 
 export function parseCardParts(fullName: string): { name: string; context: string } {
   const match = fullName.match(/^(.+?)\s*\(([^()]*)\)\s*$/);
@@ -207,5 +214,32 @@ export function buildBoosterCardData(
     points,
     tierColor: tierGradientColor(tier, maxTier),
     imageUrl,
+    isTodo: false,
+  };
+}
+
+/**
+ * A card from the TODO list. It is not on the board, so it has no points and counts as one step below the lowest board
+ * tier (tier = maxTier + 1, which is exactly what makes the points formula give 0).
+ */
+export function buildTodoCardData(
+  fullName: string,
+  index: number,
+  boardSize: number,
+  imageUrl: string | null,
+): BoosterCardData {
+  const maxTier = (boardSize - 1) * 2 + 1;
+  const { name, context } = parseCardParts(fullName);
+  return {
+    id: `todo:${index}:${fullName}`,
+    fullName,
+    name,
+    context,
+    tier: maxTier + 1,
+    maxTier,
+    points: 0,
+    tierColor: TODO_TIER_COLOR,
+    imageUrl,
+    isTodo: true,
   };
 }

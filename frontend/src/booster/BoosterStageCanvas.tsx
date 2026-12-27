@@ -7,7 +7,9 @@ import { boosterConfig, type BoosterCardData } from "./boosterConfig";
 import { createCardAura, type CardAura } from "./boosterAura";
 import { buildBoosterCardMesh, type BoosterCardMeshHandle } from "./boosterCardMesh";
 import type { FlowPhase } from "./boosterFlow";
+import { acquirePackSkin } from "./boosterPackArt";
 import { createBoosterPackInstance, type BoosterPackHandle } from "./boosterPackModel";
+import type { PackSkinRequest } from "./boosterPacks";
 import { createParticleSystem } from "./boosterParticles";
 import {
   BROWSE_POSE,
@@ -34,6 +36,8 @@ export type PackPhase = FlowPhase;
 type Props = {
   packId: number;
   cards: BoosterCardData[];
+  /** What is printed on the sealed pack (read when the pack is created) */
+  packSkin: PackSkinRequest;
   phase: PackPhase;
   /** Index of the front card of the stack while browsing */
   browseIndex: number;
@@ -61,6 +65,7 @@ const zeroPose = (): Pose => ({ x: 0, y: 0, z: 0, s: 1, rx: 0, ry: 0, rz: 0 });
 export function BoosterStageCanvas({
   packId,
   cards,
+  packSkin,
   phase,
   browseIndex,
   focusedIndex,
@@ -75,6 +80,7 @@ export function BoosterStageCanvas({
   onPackModelStatus,
 }: Props) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const packSkinRef = useRef(packSkin);
   const phaseRef = useRef(phase);
   const browseRef = useRef(browseIndex);
   const focusedRef = useRef(focusedIndex);
@@ -87,6 +93,7 @@ export function BoosterStageCanvas({
   const onRequestRevealRef = useRef(onRequestReveal);
   const onRevealedRef = useRef(onRevealed);
 
+  packSkinRef.current = packSkin;
   phaseRef.current = phase;
   browseRef.current = browseIndex;
   focusedRef.current = focusedIndex;
@@ -208,7 +215,16 @@ export function BoosterStageCanvas({
     let packHandle: BoosterPackHandle | null = null;
     let geo: EmergeGeometry = emergeGeometry(1.2, { centerZ: 0, thickness: 0.08, width: 1.8, height: 2.9 }, count);
     const topBase = new THREE.Vector3();
-    createBoosterPackInstance().then((handle) => {
+    acquirePackSkin(packSkinRef.current, "stage")
+      .then((skin) => {
+        if (disposed) {
+          skin.release();
+          return null;
+        }
+        return createBoosterPackInstance(skin);
+      })
+      .then((handle) => {
+      if (!handle) return;
       if (disposed) {
         handle.dispose();
         return;

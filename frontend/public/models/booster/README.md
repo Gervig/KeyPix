@@ -19,6 +19,34 @@ these extensions (checked in this order): `png`, `jpg`, `jpeg`, `webp`, `gif`.
 - A portrait image (about 2:3, e.g. 1024x1536) fits best; other shapes are centre-cropped to fill.
 - If no file is present, the generated wrapper is used.
 - The `images/` folder is listed in `.gitignore`, so your artwork stays local. Reload the page after adding or changing it.
+- `booster_image` is the picture of the **default** pack. The other packs have their own file names, see below.
+
+## Booster packs (the pack selection)
+The simulator starts with a ring of packs. Turn it with the left / right arrow keys (or `A` / `D`), the side buttons, the mouse wheel,
+by dragging, or by clicking a pack at the side; pick the pack in front with `Space` / `Enter`, the button, or a click on it.
+The "All packs" button in the top left (while a pack is open) goes back to the ring, standing on the pack you opened last (it is
+also remembered the next time you visit). "Next pack" in the line-up draws another pack of the same kind.
+
+Everything about the packs is in `frontend/src/booster/boosterPacksConfig.ts`:
+
+| Pack | Cards it is drawn from | Name (config) | Image file in `images/` |
+| --- | --- | --- | --- |
+| Default | every card on the board | `default.name` = "Default Booster Pack" | `booster_image` |
+| Random | the board cards **and all TODO cards** (a TODO card is not on the board, so it is worth 0 points) | `random.name` = "Random Booster Pack" | `random_booster_image` |
+| Context group, board (category 1) | the board cards of each context group with at least `contextBoard.minCardsOnBoard` (10) cards on the board | `contextBoard.name` = "{context} Booster Pack" | `<context>_booster_image` |
+| Context group, all (category 2) | all cards (board and TODO) of each context group with at least `contextAll.minCards` (10) cards in total, of which at least `contextAll.minCardsOnBoard` (1) is on the board | `contextAll.name` = "{context} Booster Pack" | `<context>_booster_image` |
+
+- Names, titles and subtitles can use `{context}`, `{CONTEXT}` (upper case), `{cards}` (cards per pack), `{board}`, `{todo}` and `{pool}` (the number of cards the pack is drawn from).
+- The random pack is only there when the board has TODO cards (otherwise it would be a copy of the default pack).
+- A context group that already has a category 1 pack is skipped in category 2 (`contextAll.skipGroupsOfBoardCategory`); set it to `false` to get both packs for such a group.
+- Cards without a context ("No context") get no pack of their own unless `includeNoContext` is `true`.
+- The context packs follow `contextSort` (the same options as the sorting on the edit page, alphabetical by default), category 1 first, after the default and random packs. Every pack kind can be switched off with `enabled: false`.
+- A context pack gets its picture in this order: your file `images/<context>_booster_image.(png|jpg|jpeg|webp|gif)`, then the artwork of the highest tier card of that context group on the board (`useCardArt`), then the generated wrapper (in a colour picked from the context name). Characters that are not allowed in file names (`\ / : * ? " < > |`) are written as `_`, so `Star Wars: Rebels` is `Star Wars_ Rebels_booster_image.png`. Write the context exactly as it appears in the card names; Linux hosts care about upper and lower case.
+- The random pack uses `images/random_booster_image.*` and otherwise the generated wrapper, like the default pack.
+- What is drawn over a picture (K icon, title, subtitle) is set per pack kind with `overlay` in `boosterPacksConfig.ts`, on top of the global `packOverlay` in `boosterConfig.ts`.
+- `ripOnSelect: true` tears the pack open right after it is picked, `rememberLastPack: false` always starts on the first pack.
+- `ring` has the look of the ring: `spacing`, `slots` (how many packs fit around the circle; with more packs the ones at the back are hidden), `rise`, `sideTurn`, `backDim`, `focusScale`, `turnSpeed` and the camera `view`.
+- The pictures of TODO cards are looked up when a pack that contains them is opened, so a big TODO list does not cause thousands of image lookups.
 
 ## Opening animation (optional tweaks)
 `opening`, `reveal` and `finalGlow` in `frontend/src/booster/boosterConfig.ts` control how the pack opens:

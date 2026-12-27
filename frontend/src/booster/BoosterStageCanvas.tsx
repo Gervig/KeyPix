@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { boosterConfig, type BoosterCardData } from "./boosterConfig";
-import { createCardAura } from "./boosterAura";
+import { createCardAura, type CardAura } from "./boosterAura";
 import { buildBoosterCardMesh, type BoosterCardMeshHandle } from "./boosterCardMesh";
 import type { FlowPhase } from "./boosterFlow";
 import { createBoosterPackInstance, type BoosterPackHandle } from "./boosterPackModel";
@@ -24,7 +24,8 @@ import {
   type EmergeGeometry,
   type Pose,
 } from "./boosterPoses";
-import { createRevealFx, type RevealFrame } from "./boosterRevealFx";
+import { createRevealFx, type RevealFrame, type RevealFx } from "./boosterRevealFx";
+import { mysteryIndices } from "./boosterMystery";
 import { makeRevealPlan } from "./boosterRevealPlan";
 import { tierRarity } from "./boosterTierFx";
 
@@ -37,19 +38,21 @@ type Props = {
   /** Index of the front card of the stack while browsing */
   browseIndex: number;
   focusedIndex: number | null;
-  /** The last (highest tier) card is face-up */
-  finalRevealed: boolean;
-  /** Changes whenever the final card's reveal animation should start */
+  /** Special (face-down) cards that have already been turned face-up */
+  revealed: number[];
+  /** The card whose reveal should play when `revealToken` changes */
+  revealingIndex: number | null;
+  /** Changes whenever a reveal animation should start */
   revealToken: number;
   /** The sealed pack was clicked */
   onOpenRequest: () => void;
   /** The cards finished rising out of the pack and sit in the browse stack */
   onEmergeComplete: () => void;
   onSelectCard: (index: number | null) => void;
-  /** The face-down final card was clicked while browsing */
-  onRequestReveal: () => void;
-  /** The final card's reveal animation finished */
-  onFinalRevealed: () => void;
+  /** A face-down card was clicked while browsing */
+  onRequestReveal: (index: number) => void;
+  /** A card's reveal animation finished */
+  onRevealed: (index: number) => void;
   onPackModelStatus?: (isCustom: boolean) => void;
 };
 
@@ -61,37 +64,40 @@ export function BoosterStageCanvas({
   phase,
   browseIndex,
   focusedIndex,
-  finalRevealed,
+  revealed,
+  revealingIndex,
   revealToken,
   onOpenRequest,
   onEmergeComplete,
   onSelectCard,
   onRequestReveal,
-  onFinalRevealed,
+  onRevealed,
   onPackModelStatus,
 }: Props) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const phaseRef = useRef(phase);
   const browseRef = useRef(browseIndex);
   const focusedRef = useRef(focusedIndex);
-  const finalRevealedRef = useRef(finalRevealed);
+  const revealedRef = useRef(revealed);
+  const revealingIndexRef = useRef(revealingIndex);
   const revealTokenRef = useRef(revealToken);
   const onOpenRequestRef = useRef(onOpenRequest);
   const onEmergeCompleteRef = useRef(onEmergeComplete);
   const onSelectCardRef = useRef(onSelectCard);
   const onRequestRevealRef = useRef(onRequestReveal);
-  const onFinalRevealedRef = useRef(onFinalRevealed);
+  const onRevealedRef = useRef(onRevealed);
 
   phaseRef.current = phase;
   browseRef.current = browseIndex;
   focusedRef.current = focusedIndex;
-  finalRevealedRef.current = finalRevealed;
+  revealedRef.current = revealed;
+  revealingIndexRef.current = revealingIndex;
   revealTokenRef.current = revealToken;
   onOpenRequestRef.current = onOpenRequest;
   onEmergeCompleteRef.current = onEmergeComplete;
   onSelectCardRef.current = onSelectCard;
   onRequestRevealRef.current = onRequestReveal;
-  onFinalRevealedRef.current = onFinalRevealed;
+  onRevealedRef.current = onRevealed;
 
   useEffect(() => {
     const container = mountRef.current;
@@ -99,9 +105,9 @@ export function BoosterStageCanvas({
 
     let disposed = false;
     const count = cards.length;
-    const last = count - 1;
-    const finalCard = cards[last];
-    const rarity = finalCard ? tierRarity(finalCard.tier, finalCard.maxTier) : 0;
+    // The rare cards start face-down and each gets its own glow and reveal.
+    const mysteryList = mysteryIndices(cards, boosterConfig.reveal.maxTier);
+    const rarityOf = (i: number) => tierRarity(cards[i].tier, cards[i].maxTier);
     const T = OPEN_TIMELINE;
     const peek = boosterConfig.opening.stackPeek;
 
@@ -156,9 +162,16 @@ export function BoosterStageCanvas({
 
     // ---- effects -----------------------------------------------------------------------------------------------
     const glowCfg = boosterConfig.finalGlow;
-    const aura = count > 0 && glowCfg.enabled ? createCardAura(rarity, glowCfg.embers) : null;
-    if (aura) scene.add(aura.object);
-    const fx = count > 0 && boosterConfig.reveal.enabled ? createRevealFx(scene, camera, rarity) : null;
+    const auras = new Map<number, CardAura>();
+    const fxs = new Map<number, RevealFx>();
+    mysteryList.forEach((i) => {
+      if (glowCfg.enabled) {
+        const aura = createCardAura(rarityOf(i), glowCfg.embers);
+        scene.add(aura.object);
+        auras.set(i, aura);
+      }
+      if (boosterConfig.reveal.enabled) fxs.set(i, createRevealFx(scene, camera, rarityOf(i)));
+    });
 
     const tearSparks = createParticleSystem(160);
     scene.add(tearSparks.points);
@@ -185,8 +198,8 @@ export function BoosterStageCanvas({
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       const px = h * renderer.getPixelRatio();
-      fx?.setViewport(px, camera.fov, camera.aspect);
-      aura?.setViewport(px, camera.fov);
+      fxs.forEach((f) => f.setViewport(px, camera.fov, camera.aspect));
+      auras.forEach((a) => a.setViewport(px, camera.fov));
       tearSparks.setViewport(px, camera.fov);
     };
     applyViewport();
@@ -223,10 +236,11 @@ export function BoosterStageCanvas({
     let packGone = false;
     let emergeReported = false;
     let clipsStarted = false;
-    let finalShown = finalRevealedRef.current; // the last card is face-up
-    let revealing = false;
-    let hoverFinal = false;
-    let wasHoverFinal = false;
+    const shown = new Set<number>(revealedRef.current); // special cards that are face-up
+    const isFaceDown = (i: number) => mysteryList.includes(i) && !shown.has(i);
+    let revealingIdx: number | null = null;
+    let hoverIdx: number | null = null; // face-down card under the mouse in the line-up
+    let wasHoverIdx: number | null = null;
     const ripList = ripCues();
     let ripCueIdx = 0;
     let lastRevealToken = revealTokenRef.current;
@@ -246,12 +260,16 @@ export function BoosterStageCanvas({
     let pendingFlip: number | null = null;
 
     const updateHover = () => {
-      if (phaseRef.current !== "revealed" || finalShown || revealing || count === 0) {
-        hoverFinal = false;
-        return;
-      }
+      hoverIdx = null;
+      if (phaseRef.current !== "revealed" || revealingIdx !== null || count === 0) return;
+      const down = mysteryList.filter((i) => !shown.has(i));
+      if (down.length === 0) return;
       raycaster.setFromCamera(pointerNDC, camera);
-      hoverFinal = raycaster.intersectObject(cardHandles[last].group, true).length > 0;
+      const hit = raycaster.intersectObjects(down.map((i) => cardHandles[i].group), true)[0];
+      if (!hit) return;
+      let obj: THREE.Object3D | null = hit.object;
+      while (obj && obj.userData.cardIndex === undefined) obj = obj.parent;
+      if (obj && typeof obj.userData.cardIndex === "number") hoverIdx = obj.userData.cardIndex;
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -270,15 +288,15 @@ export function BoosterStageCanvas({
     };
 
     const onPointerLeave = () => {
-      hoverFinal = false;
+      hoverIdx = null;
     };
 
     const onPointerDown = (e: PointerEvent) => {
       pointerDownPos = { x: e.clientX, y: e.clientY };
       dragPrev = { x: e.clientX, y: e.clientY };
       const focused = focusedRef.current;
-      // The face-down card can't be spun; it is revealed instead.
-      if (focused !== null && !revealing && (focused !== last || finalShown)) {
+      // A face-down card can't be spun; it is revealed instead.
+      if (focused !== null && revealingIdx === null && !isFaceDown(focused)) {
         isDragging = true;
         renderer.domElement.setPointerCapture(e.pointerId);
       }
@@ -309,17 +327,18 @@ export function BoosterStageCanvas({
       }
 
       if (currentPhase === "browsing") {
-        // The glowing, face-down final card can be clicked as well as stepped past with the arrow.
-        if (browseRef.current === last && !finalShown && !revealing && count > 0) {
-          if (raycaster.intersectObject(cardHandles[last].group, true).length > 0) {
-            onRequestRevealRef.current();
+        // The glowing, face-down card can be clicked as well as stepped past with the arrow.
+        const front = browseRef.current;
+        if (isFaceDown(front) && revealingIdx === null && count > 0) {
+          if (raycaster.intersectObject(cardHandles[front].group, true).length > 0) {
+            onRequestRevealRef.current(front);
           }
         }
         return;
       }
 
       if (currentPhase === "revealed") {
-        if (revealing) return;
+        if (revealingIdx !== null) return;
         const cardGroups = cardHandles.map((h) => h.group);
         const hits = raycaster.intersectObjects(cardGroups, true);
         if (hits.length > 0) {
@@ -405,24 +424,26 @@ export function BoosterStageCanvas({
         inspectRotX = 0;
       }
 
-      // The final card's reveal was requested (arrow past it, click, or Space).
+      // A face-down card's reveal was requested (arrow past it, click, or Space).
       if (revealTokenRef.current !== lastRevealToken) {
         lastRevealToken = revealTokenRef.current;
-        if (finalCard && !finalShown && !revealing) {
+        const idx = revealingIndexRef.current;
+        if (idx !== null && isFaceDown(idx) && revealingIdx === null) {
+          const fx = fxs.get(idx);
           if (fx) {
-            revealing = true;
+            revealingIdx = idx;
             revealT = 0;
-            revealTilt = poses[last].ry - Math.PI;
-            const plan = makeRevealPlan(rarity, boosterConfig.reveal);
+            revealTilt = poses[idx].ry - Math.PI;
+            const plan = makeRevealPlan(rarityOf(idx), boosterConfig.reveal);
             fx.start(plan);
             stopLoop(0.15);
             playRevealSounds(plan);
           } else {
             // Reveal effects are switched off: just turn the card over.
-            finalShown = true;
+            shown.add(idx);
             pendingFlip = window.setTimeout(() => {
               pendingFlip = null;
-              if (!disposed) onFinalRevealedRef.current();
+              if (!disposed) onRevealedRef.current(idx);
             }, 450);
           }
         }
@@ -509,7 +530,7 @@ export function BoosterStageCanvas({
       tearSparks.update(dt);
 
       // ---- the cards ----
-      const finalFaceDown = (idx: number) => idx === last && !finalShown;
+      const finalFaceDown = isFaceDown;
 
       if (phase === "sealed") {
         cardHandles.forEach((h, i) => {
@@ -569,28 +590,27 @@ export function BoosterStageCanvas({
 
       // ---- the final card's reveal ----
       let frame: RevealFrame | null = null;
-      if (fx && count > 0) {
-        const fp = poses[last];
-        frame = fx.update(dt, { x: fp.x, y: fp.y, z: fp.z });
-        if (frame) {
+      let frameIdx = -1;
+      fxs.forEach((fx, i) => {
+        const fp = poses[i];
+        const f = fx.update(dt, { x: fp.x, y: fp.y, z: fp.z });
+        if (f) {
+          frame = f;
+          frameIdx = i;
           revealT += dt;
           // the flip is scripted, not eased
-          fp.ry = frame.pose.rotY + revealTilt * Math.max(0, 1 - revealT / 0.3);
-          if (frame.done) {
-            revealing = false;
-            finalShown = true;
-            onFinalRevealedRef.current();
+          fp.ry = f.pose.rotY + revealTilt * Math.max(0, 1 - revealT / 0.3);
+          if (f.done) {
+            revealingIdx = null;
+            shown.add(i);
+            onRevealedRef.current(i);
           }
         }
-      }
+      });
+      const activeFrame = frame as RevealFrame | null;
 
       // ---- write the poses to the meshes ----
-      let finalX = 0;
-      let finalY = 0;
-      let finalZ = 0;
-      let finalS = 1;
-      let finalRy = 0;
-      let finalRz = 0;
+      const placed = new Map<number, { x: number; y: number; z: number; s: number; ry: number; rz: number }>();
       cardHandles.forEach((h, i) => {
         const P = poses[i];
         let x = P.x;
@@ -598,49 +618,47 @@ export function BoosterStageCanvas({
         let z = P.z;
         let s = P.s;
         let rz = P.rz;
-        if (i === last && frame && !frame.done) {
-          x += frame.pose.dx;
-          y += frame.pose.dy;
-          z += frame.pose.dz;
-          rz += frame.pose.dr;
-          s *= frame.pose.scale;
+        if (i === frameIdx && activeFrame && !activeFrame.done) {
+          x += activeFrame.pose.dx;
+          y += activeFrame.pose.dy;
+          z += activeFrame.pose.dz;
+          rz += activeFrame.pose.dr;
+          s *= activeFrame.pose.scale;
         }
         h.group.position.set(x, y, z);
         h.group.scale.setScalar(Math.max(0.0001, s));
         h.group.rotation.set(P.rx, P.ry, rz);
-        if (i === last) {
-          finalX = x;
-          finalY = y;
-          finalZ = z;
-          finalS = s;
-          finalRy = P.ry;
-          finalRz = rz;
-        }
+        if (mysteryList.includes(i)) placed.set(i, { x, y, z, s, ry: P.ry, rz });
       });
 
-      // ---- glow around the face-down final card ----
-      if (aura && count > 0) {
+      // ---- glow around the face-down cards ----
+      let glowingRarity = -1;
+      let hoverGlowIdx: number | null = null;
+      auras.forEach((aura, i) => {
         let target = 0;
-        if (frame) {
-          target = frame.auraTarget;
-        } else if (!finalShown) {
-          if (phase === "browsing") target = cursor === last ? 1 : 0;
-          else if (phase === "revealed") target = hoverFinal ? 1 : glowCfg.idleGlow;
+        if (activeFrame && frameIdx === i) {
+          target = activeFrame.auraTarget;
+        } else if (isFaceDown(i) && revealingIdx === null) {
+          if (phase === "browsing") target = cursor === i ? 1 : 0;
+          else if (phase === "revealed") target = hoverIdx === i ? 1 : glowCfg.idleGlow;
         }
-        const glowing = target > 0.05 && !finalShown && !revealing;
-        if (glowing && !isLooping()) startLoop("final_glow", 0.3 + 0.4 * rarity);
-        else if (!glowing && isLooping()) stopLoop(0.3);
-        const hoverNow = hoverFinal && glowing;
-        if (hoverNow && !wasHoverFinal) play("hover_shimmer", { gain: 0.5 + 0.4 * rarity });
-        wasHoverFinal = hoverNow;
+        if (target > 0.05 && isFaceDown(i) && revealingIdx === null) {
+          glowingRarity = Math.max(glowingRarity, rarityOf(i));
+          if (hoverIdx === i) hoverGlowIdx = i;
+        }
+        const pl = placed.get(i);
         aura.setTarget(target);
-        aura.setBoost(frame ? frame.auraBoost : 1);
-        aura.update(dt, now, { x: finalX, y: finalY, z: finalZ, s: finalS, ry: finalRy, rz: finalRz });
-      }
+        aura.setBoost(activeFrame && frameIdx === i ? activeFrame.auraBoost : 1);
+        if (pl) aura.update(dt, now, pl);
+      });
+      if (glowingRarity >= 0 && !isLooping()) startLoop("final_glow", 0.3 + 0.4 * glowingRarity);
+      else if (glowingRarity < 0 && isLooping()) stopLoop(0.3);
+      if (hoverGlowIdx !== null && hoverGlowIdx !== wasHoverIdx) play("hover_shimmer", { gain: 0.5 + 0.4 * rarityOf(hoverGlowIdx) });
+      wasHoverIdx = hoverGlowIdx;
 
       // ---- camera ----
-      const shakeX = frame && !frame.done ? frame.camShakeX : 0;
-      const shakeY = frame && !frame.done ? frame.camShakeY : 0;
+      const shakeX = activeFrame && !activeFrame.done ? activeFrame.camShakeX : 0;
+      const shakeY = activeFrame && !activeFrame.done ? activeFrame.camShakeY : 0;
       camera.position.set(CAMERA_BASE.x + shakeX, CAMERA_BASE.y + shakeY, CAMERA_BASE.z);
 
       renderer.render(scene, camera);
@@ -660,8 +678,8 @@ export function BoosterStageCanvas({
       packHandle?.dispose();
       cardHandles.forEach((h) => h.dispose());
       stopLoop(0.1);
-      aura?.dispose();
-      fx?.dispose();
+      auras.forEach((a) => a.dispose());
+      fxs.forEach((f) => f.dispose());
       tearSparks.dispose();
       burstGeo.dispose();
       burstMat.dispose();

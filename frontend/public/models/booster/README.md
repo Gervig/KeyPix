@@ -24,5 +24,5 @@ these extensions (checked in this order): `png`, `jpg`, `jpeg`, `webp`, `gif`.
 `opening`, `reveal` and `finalGlow` in `frontend/src/booster/boosterConfig.ts` control how the pack opens:
 - `opening.tearHeight` / `opening.tearJaggedness` — where the top of the pack rips off and how jagged the edge is.
 - `opening.stackPeek` — how much of the cards stacked behind the front card peeks out (0 = a single card).
-- `reveal` — the last card's reveal: `enabled`, `minIntensity` (strength for the lowest tier; tier 1 is always full), `curve` (higher keeps the big effects for the rarest tiers), `cameraShake`, `speed`.
-- `finalGlow` — the tier-coloured glow around the face-down last card: `enabled`, `idleGlow` (glow strength in the line-up while the mouse is away), `embers`.
+- `reveal` — the special reveal of rare cards: `maxTier` (cards with tier ≤ this start face-down and get their own glow and reveal, 10 = T1-T10; a pack with no such card has no special reveal, a pack with several reveals each one separately; 0 turns it off), `enabled`, `minIntensity` (strength for the lowest tier; tier 1 is always full), `curve` (higher keeps the big effects for the rarest tiers), `cameraShake`, `speed`.
+- `finalGlow` — the tier-coloured glow around the face-down rare cards: `enabled`, `idleGlow` (glow strength in the line-up while the mouse is away), `embers`.

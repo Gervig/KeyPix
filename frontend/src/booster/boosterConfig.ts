@@ -52,6 +52,12 @@ export type BoosterOpeningConfig = {
 
 export type BoosterRevealConfig = {
   enabled: boolean;
+  /**
+   * Cards with tier <= this value start face-down and get their own glow and reveal (tier 1 is the rarest, so 10 means
+   * T1-T10, the same cards the holo foil goes on by default). A pack without such a card has no special reveals; a pack
+   * with several reveals each of them separately. 0 switches the special reveals off.
+   */
+  maxTier: number;
   /** Intensity of the reveal for the lowest possible tier (0-1); tier 1 is always 1 */
   minIntensity: number;
   /** Above 1 keeps the big effects for the rarest tiers; 1 scales linearly with the tier */
@@ -104,7 +110,7 @@ export const boosterConfig: BoosterModelConfig = {
   cardsPerPack: 5,
   holo: { enabled: true, maxTier: 10, intensity: 0.26, sparkle: 0.6, glare: 0.28 },
   opening: { tearHeight: 0.91, tearJaggedness: 0.012, stackPeek: 0.04 },
-  reveal: { enabled: true, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 },
+  reveal: { enabled: true, maxTier: 10, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 },
   finalGlow: { enabled: true, idleGlow: 0, embers: true },
   sound: {
     enabled: true,

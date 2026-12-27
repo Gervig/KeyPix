@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoosterRevealConfig } from "./boosterConfig";
 import { flipProgress, makeRevealPlan, revealPose } from "./boosterRevealPlan";
 
-const cfg: BoosterRevealConfig = { enabled: true, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 };
+const cfg: BoosterRevealConfig = { enabled: true, maxTier: 10, minIntensity: 0.25, curve: 2.2, cameraShake: true, speed: 1 };
 
 describe("makeRevealPlan", () => {
   it("scales every effect with the card's rarity", () => {

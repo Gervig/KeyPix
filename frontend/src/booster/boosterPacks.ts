@@ -1,7 +1,15 @@
 import { compareContexts } from "../contextSort";
 import { cardContextOf } from "../contextRename";
 import { boosterConfig, type BoosterCardData, type BoosterPackOverlayConfig } from "./boosterConfig";
-import { boosterPacksConfig, type BoosterPackKind, type BoosterPackKindConfig, type BoosterPacksConfig } from "./boosterPacksConfig";
+import {
+  boosterPacksConfig,
+  type BoosterDrawMode,
+  type BoosterPackKind,
+  type BoosterPackKindConfig,
+  type BoosterPacksConfig,
+  type BoosterRareDrawConfig,
+} from "./boosterPacksConfig";
+import { tierRarity } from "./boosterTierFx";
 
 /** What a context group without a context is called (the same name as on the edit page) */
 export const NO_CONTEXT = "No context";
@@ -20,6 +28,8 @@ export type BoosterPackDef = {
   todoCount: number;
   /** Cards in one pack: `cardsPerPack`, or fewer when the pool is smaller */
   cardCount: number;
+  /** How the cards are picked from the pool: "random" (the default and random pack always do this) or "rare" */
+  draw: BoosterDrawMode;
   /** Highest tier card of the pool: its artwork is the pack image when there is no image file of your own */
   artCardId: string | null;
   useCardArt: boolean;
@@ -134,6 +144,7 @@ export function buildPackDefs(
     pool: readonly BoosterCardData[],
     context: string | null,
     useCardArt: boolean,
+    draw: BoosterDrawMode = "random",
   ): void => {
     if (pool.length === 0) return;
     const boardCount = pool.filter((c) => !c.isTodo).length;
@@ -156,6 +167,7 @@ export function buildPackDefs(
       boardCount,
       todoCount: pool.length - boardCount,
       cardCount,
+      draw,
       artCardId: useCardArt ? pickArtCard(pool)?.id ?? null : null,
       useCardArt,
       imageName: safeFileName(fillTemplate(kc.imageName, vars)),
@@ -177,7 +189,9 @@ export function buildPackDefs(
 
   const boardGroups = cfg.contextBoard.enabled ? groups.filter((g) => g.onBoard >= cfg.contextBoard.minCardsOnBoard) : [];
   for (const g of sorted(boardGroups)) {
-    make(`context-board:${g.name}`, "contextBoard", cfg.contextBoard, g.cards.filter((c) => !c.isTodo), g.name, cfg.contextBoard.useCardArt);
+    // The group has to be big on the board, but its pack can also pull the group's TODO cards (0 points)
+    const pool = cfg.contextBoard.includeTodo ? g.cards : g.cards.filter((c) => !c.isTodo);
+    make(`context-board:${g.name}`, "contextBoard", cfg.contextBoard, pool, g.name, cfg.contextBoard.useCardArt, cfg.contextBoard.draw);
   }
 
   if (cfg.contextAll.enabled) {
@@ -189,7 +203,7 @@ export function buildPackDefs(
         !(cfg.contextAll.skipGroupsOfBoardCategory && inFirstCategory.has(g.name)),
     );
     for (const g of sorted(allGroups)) {
-      make(`context-all:${g.name}`, "contextAll", cfg.contextAll, g.cards, g.name, cfg.contextAll.useCardArt);
+      make(`context-all:${g.name}`, "contextAll", cfg.contextAll, g.cards, g.name, cfg.contextAll.useCardArt, cfg.contextAll.draw);
     }
   }
 
@@ -197,8 +211,8 @@ export function buildPackDefs(
 }
 
 /**
- * Draws the cards of one pack: `count` different cards of the pool, picked at random, and lined up from the lowest value to
- * the highest (the pack is opened with the best card last). TODO cards have the highest tier number, so they come first.
+ * The "random" draw: `count` different cards of the pool, all equally likely, lined up from the lowest value to the highest
+ * (the pack is opened with the best card last). TODO cards have the highest tier number, so they come first.
  */
 export function drawPackCards<T extends { tier: number }>(pool: readonly T[], count: number, random: () => number = Math.random): T[] {
   if (pool.length === 0 || count <= 0) return [];
@@ -208,6 +222,56 @@ export function drawPackCards<T extends { tier: number }>(pool: readonly T[], co
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy.slice(0, Math.min(count, copy.length)).sort((a, b) => b.tier - a.tier);
+}
+
+/**
+ * The "rare" draw of a context pack. Every card is picked by its chance: the better its tier the smaller it is (`rarestOdds` is
+ * the chance of tier 1 compared with the lowest tier, TODO cards count as the lowest tier). A card of one of the lower tiers
+ * (`repeatShare`) can be picked again, up to `maxCopies` times in a pack; the better tiers show up at most once.
+ * The cards are lined up like in the random draw: lowest value first, the best card last, copies of a card next to each other.
+ */
+export function drawRareCards<T extends { tier: number; maxTier: number }>(
+  pool: readonly T[],
+  count: number,
+  cfg: BoosterRareDrawConfig,
+  random: () => number = Math.random,
+): T[] {
+  if (pool.length === 0 || count <= 0) return [];
+  const odds = Math.min(1, Math.max(0.0001, Number.isFinite(cfg.rarestOdds) ? cfg.rarestOdds : 1));
+  const maxCopies = Math.max(1, Math.floor(Number.isFinite(cfg.maxCopies) ? cfg.maxCopies : 1));
+  const entries = pool.map((card) => {
+    const rarity = tierRarity(card.tier, card.maxTier);
+    const repeats = cfg.repeatShare >= 1 || rarity < cfg.repeatShare;
+    return { card, weight: Math.pow(odds, rarity), room: repeats ? maxCopies : 1, taken: 0, firstPick: 0 };
+  });
+  const picks: typeof entries = [];
+  while (picks.length < count) {
+    const open = entries.filter((e) => e.taken < e.room);
+    if (open.length === 0) break;
+    let roll = random() * open.reduce((sum, e) => sum + e.weight, 0);
+    let pick = open[open.length - 1];
+    for (const e of open) {
+      roll -= e.weight;
+      if (roll < 0) {
+        pick = e;
+        break;
+      }
+    }
+    if (pick.taken === 0) pick.firstPick = picks.length;
+    pick.taken += 1;
+    picks.push(pick);
+  }
+  return picks.sort((a, b) => b.card.tier - a.card.tier || a.firstPick - b.firstPick).map((e) => e.card);
+}
+
+/** Draws the cards of one pack the way its definition says ("random" or "rare"). */
+export function drawCards<T extends { tier: number; maxTier: number }>(
+  def: Pick<BoosterPackDef, "draw" | "cardCount">,
+  pool: readonly T[],
+  random: () => number = Math.random,
+  rare: BoosterRareDrawConfig = boosterPacksConfig.rare,
+): T[] {
+  return def.draw === "rare" ? drawRareCards(pool, def.cardCount, rare, random) : drawPackCards(pool, def.cardCount, random);
 }
 
 /** What the pack art is made of, for a pack: `cardImageUrl` is the artwork of `def.artCardId` (if it has any yet). */
@@ -235,7 +299,9 @@ export function describePack(def: BoosterPackDef): { kind: string; detail: strin
     case "random":
       return { kind: "Board + TODO cards", detail: `${def.boardCount} board and ${def.todoCount} TODO cards (TODO = 0 pts)` };
     case "contextBoard":
-      return { kind: "Context · board cards", detail: `${cards(def.boardCount, "board")} from this context` };
+      return def.todoCount > 0
+        ? { kind: "Context · board + TODO cards", detail: `${def.boardCount} on the board, ${def.todoCount} TODO (0 pts)` }
+        : { kind: "Context · board cards", detail: `${cards(def.boardCount, "board")} from this context` };
     case "contextAll":
       return { kind: "Context · all cards", detail: `${def.boardCount} on the board, ${def.todoCount} TODO (0 pts)` };
   }

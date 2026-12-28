@@ -9,7 +9,7 @@ import { mysteryIndices } from "./booster/boosterMystery";
 import {
   buildPackDefs,
   describePack,
-  drawPackCards,
+  drawCards,
   packSkinRequest,
   stepIndex,
   type BoosterPackDef,
@@ -196,6 +196,9 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
   cardByIdRef.current = cardById;
 
   const packDefs = useMemo<BoosterPackDef[]>(() => buildPackDefs(allCards), [allCards]);
+  /** With one pack there is nothing to choose from (and no menu to go back to) */
+  const choosing = packDefs.length > 1;
+  const nextGoesToMenu = choosing && boosterPacksConfig.afterOpening === "menu";
   const artUrlOf = useCallback(
     (def: BoosterPackDef): string | null => (def.artCardId ? cardById.get(def.artCardId)?.imageUrl ?? null : null),
     [cardById],
@@ -247,7 +250,7 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
         const url = imageUrlOf(card.fullName);
         return url ? { ...card, imageUrl: url } : card;
       };
-      const cards = drawPackCards(pool, def.cardCount).map(withArt);
+      const cards = drawCards(def, pool).map(withArt);
       const names = cards.filter((c) => !c.imageUrl).map((c) => c.fullName);
       const unanswered = names.filter((n) => !(n in imagesRef.current));
       if (unanswered.length === 0) return { cards, pending: null };
@@ -334,6 +337,20 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
     setCarouselKey((k) => k + 1);
     setScreen("select");
   }, [activeId]);
+
+  // Backspace: back to All packs, standing on the pack that is open
+  useEffect(() => {
+    if (screen !== "play" || !choosing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Backspace" || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.matches("input, textarea, select") || target.isContentEditable)) return;
+      event.preventDefault();
+      backToSelection();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [screen, choosing, backToSelection]);
 
   // ---- the selection ----------------------------------------------------------------------------------------------
 
@@ -458,12 +475,13 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
         break;
       }
       case "next":
-        spawnNextPack();
+        if (nextGoesToMenu) backToSelection();
+        else spawnNextPack();
         break;
       default:
         break;
     }
-  }, [screen, flow, pickPack, triggerOpenPack, skipToLineup, requestReveal, spawnNextPack]);
+  }, [screen, flow, nextGoesToMenu, pickPack, triggerOpenPack, skipToLineup, requestReveal, spawnNextPack, backToSelection]);
 
   // The mash guard keeps a quick second tap from skipping straight past what was just shown.
   const spaceEnabled = screen === "select" ? packDefs.length > 1 && !selecting : count > 0;
@@ -512,7 +530,6 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
   const atHiddenCard = phase === "browsing" && hiddenAt(cursor);
   const atRevealedSpecial = phase === "browsing" && flow.mystery.includes(cursor) && !hiddenAt(cursor);
 
-  const choosing = packDefs.length > 1;
   const playing = screen === "play" && activeSkin !== null && count > 0;
   const showCarousel = choosing && (screen === "select" || handover !== "none");
   const info = focusDef ? describePack(focusDef) : null;
@@ -647,7 +664,7 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
             {playing && choosing && (
               <div className="booster-packbar">
                 <button type="button" className="booster-cta ghost small" onClick={backToSelection}>
-                  <span aria-hidden="true">↺</span> All packs
+                  <span aria-hidden="true">↺</span> All packs <kbd className="key-hint">Backspace</kbd>
                 </button>
                 {activeDef && <span className="booster-status-pill">{activeDef.name}</span>}
               </div>
@@ -747,8 +764,14 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
                       </>
                     )}
                   </span>
-                  <button type="button" className="booster-cta" disabled={revealBusy || preparing} onClick={spawnNextPack}>
-                    {preparing ? "Preparing pack..." : "Next pack ↻"} {hiddenCount === 0 && !preparing && <kbd className="key-hint">Space</kbd>}
+                  <button
+                    type="button"
+                    className="booster-cta"
+                    disabled={revealBusy || preparing}
+                    onClick={nextGoesToMenu ? backToSelection : spawnNextPack}
+                  >
+                    {preparing ? "Preparing pack..." : nextGoesToMenu ? "Choose next pack" : "Next pack ↻"}{" "}
+                    {hiddenCount === 0 && !preparing && <kbd className="key-hint">Space</kbd>}
                   </button>
                 </div>
               )}
@@ -762,7 +785,7 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
                 return (
                   <button
                     type="button"
-                    key={card.id}
+                    key={`${idx}:${card.id}`}
                     className={`booster-pull-chip ${focusedIndex === idx ? "active" : ""} ${hidden ? "mystery" : ""}`}
                     style={hidden ? undefined : { borderColor: card.tierColor }}
                     disabled={revealBusy}

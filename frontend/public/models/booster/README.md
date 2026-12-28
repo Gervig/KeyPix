@@ -17,6 +17,7 @@ these extensions (checked in this order): `png`, `jpg`, `jpeg`, `webp`, `gif`.
 - On the `.glb` pack it fills the inner window only (`packWindowMaterial` in `boosterConfig.ts`); on the procedural fallback it replaces the whole front.
 - The small K icon, title and subtitle are drawn over the image; turn any of them off with `packOverlay` in `boosterConfig.ts`.
 - A portrait image (about 2:3, e.g. 1024x1536) fits best; other shapes are centre-cropped to fill.
+- A GIF plays on the pack (also in the ring). Its frames are kept at the size the pack shows them, and a long GIF is shrunk to stay within a memory budget, so keep GIFs to a reasonable size.
 - If no file is present, the generated wrapper is used.
 - The `images/` folder is listed in `.gitignore`, so your artwork stays local. Reload the page after adding or changing it.
 - `booster_image` is the picture of the **default** pack. The other packs have their own file names, see below.
@@ -24,8 +25,10 @@ these extensions (checked in this order): `png`, `jpg`, `jpeg`, `webp`, `gif`.
 ## Booster packs (the pack selection)
 The simulator starts with a ring of packs. Turn it with the left / right arrow keys (or `A` / `D`), the side buttons, the mouse wheel,
 by dragging, or by clicking a pack at the side; pick the pack in front with `Space` / `Enter`, the button, or a click on it.
-The "All packs" button in the top left (while a pack is open) goes back to the ring, standing on the pack you opened last (it is
-also remembered the next time you visit). "Next pack" in the line-up draws another pack of the same kind.
+The "All packs" button in the top left (or `Backspace`, while a pack is open) goes back to the ring, standing on the pack you opened last
+(it is also remembered the next time you visit). When a pack is opened, the button at the bottom ("Choose next pack", or `Space`) goes
+back to the ring as well, standing on the pack you just opened. Set `afterOpening: "samePack"` to get a new sealed pack of the same
+kind there instead ("Next pack"). With only one pack there is no ring, so a new pack of it is shown.
 
 Everything about the packs is in `frontend/src/booster/boosterPacksConfig.ts`:
 
@@ -33,15 +36,18 @@ Everything about the packs is in `frontend/src/booster/boosterPacksConfig.ts`:
 | --- | --- | --- | --- |
 | Default | every card on the board | `default.name` = "Default Booster Pack" | `booster_image` |
 | Random | the board cards **and all TODO cards** (a TODO card is not on the board, so it is worth 0 points) | `random.name` = "Random Booster Pack" | `random_booster_image` |
-| Context group, board (category 1) | the board cards of each context group with at least `contextBoard.minCardsOnBoard` (10) cards on the board | `contextBoard.name` = "{context} Booster Pack" | `<context>_booster_image` |
+| Context group, board (category 1) | the board cards **and the TODO cards** (`contextBoard.includeTodo`, on) of each context group with at least `contextBoard.minCardsOnBoard` (10) cards on the board; only cards on the board count for that minimum | `contextBoard.name` = "{context} Booster Pack" | `<context>_booster_image` |
 | Context group, all (category 2) | all cards (board and TODO) of each context group with at least `contextAll.minCards` (10) cards in total, of which at least `contextAll.minCardsOnBoard` (1) is on the board | `contextAll.name` = "{context} Booster Pack" | `<context>_booster_image` |
 
 - Names, titles and subtitles can use `{context}`, `{CONTEXT}` (upper case), `{cards}` (cards per pack), `{board}`, `{todo}` and `{pool}` (the number of cards the pack is drawn from).
+- Which cards a context pack gets from its pool is set with `draw` (per category; the default and random packs always draw `"random"`):
+  - `"random"`: every card of the pool is equally likely, and a card is in a pack at most once.
+  - `"rare"` (the default): the better a card's tier, the less likely it is to be in the pack, and cards of the lower tiers can be in the same pack more than once (copies are lined up next to each other). Tier 1 is the best, TODO cards count as the lowest tier. The settings are in `rare`: `rarestOdds` (how likely tier 1 is compared with the lowest tier, 0.1 = ten times less likely, 1 = just as likely, in between it changes smoothly), `repeatShare` (which tiers can repeat, counted from the lowest tier up: 0.5 = the lower half, 0 = none, 1 = all; the better tiers never show up twice) and `maxCopies` (how many copies of one card a pack can hold).
 - The random pack is only there when the board has TODO cards (otherwise it would be a copy of the default pack).
 - A context group that already has a category 1 pack is skipped in category 2 (`contextAll.skipGroupsOfBoardCategory`); set it to `false` to get both packs for such a group.
 - Cards without a context ("No context") get no pack of their own unless `includeNoContext` is `true`.
 - The context packs follow `contextSort` (the same options as the sorting on the edit page, alphabetical by default), category 1 first, after the default and random packs. Every pack kind can be switched off with `enabled: false`.
-- A context pack gets its picture in this order: your file `images/<context>_booster_image.(png|jpg|jpeg|webp|gif)`, then the artwork of the highest tier card of that context group on the board (`useCardArt`), then the generated wrapper (in a colour picked from the context name). Characters that are not allowed in file names (`\ / : * ? " < > |`) are written as `_`, so `Star Wars: Rebels` is `Star Wars_ Rebels_booster_image.png`. Write the context exactly as it appears in the card names; Linux hosts care about upper and lower case.
+- A context pack gets its picture in this order: your file `images/<context>_booster_image.(png|jpg|jpeg|webp|gif)`, then the artwork of the highest tier card of that context group on the board (`useCardArt`, an animated GIF plays on the pack like it does on the card), then the generated wrapper (in a colour picked from the context name). Characters that are not allowed in file names (`\ / : * ? " < > |`) are written as `_`, so `Star Wars: Rebels` is `Star Wars_ Rebels_booster_image.png`. Write the context exactly as it appears in the card names; Linux hosts care about upper and lower case.
 - The random pack uses `images/random_booster_image.*` and otherwise the generated wrapper, like the default pack.
 - What is drawn over a picture (K icon, title, subtitle) is set per pack kind with `overlay` in `boosterPacksConfig.ts`, on top of the global `packOverlay` in `boosterConfig.ts`.
 - `ripOnSelect: true` tears the pack open right after it is picked, `rememberLastPack: false` always starts on the first pack.

@@ -222,9 +222,9 @@ function findArtFile(fileBase: string): Promise<FoundFile | null> {
 /**
  * Loads a card image so it can be drawn on a canvas that is later used as a texture. Images from other websites often
  * come without CORS headers, which would taint the canvas; those are loaded again through the backend's thumbnail
- * endpoint, which is same-origin.
+ * endpoint, which is same-origin (`direct` is false then, and the picture is a still).
  */
-function loadCanvasSafeImage(url: string): Promise<HTMLImageElement | null> {
+function loadCanvasSafeImage(url: string): Promise<{ img: HTMLImageElement; direct: boolean } | null> {
   const load = (src: string) =>
     new Promise<HTMLImageElement | null>((resolve) => {
       const img = new Image();
@@ -234,24 +234,38 @@ function loadCanvasSafeImage(url: string): Promise<HTMLImageElement | null> {
       img.src = src;
     });
   return load(url).then((direct) => {
-    if (direct || !/^https?:\/\//i.test(url)) return direct;
-    return load(`${API_BASE}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=512`);
+    if (direct) return { img: direct, direct: true };
+    if (!/^https?:\/\//i.test(url)) return null;
+    return load(`${API_BASE}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=512`).then((img) => (img ? { img, direct: false } : null));
   });
 }
+
+/** Card artwork with one of these endings is a still image, so it is not fetched again to look for animation frames */
+const STILL_IMAGE_URL = /\.(png|jpe?g|webp|avif|bmp|svg)(\?|#|$)/i;
+
+/** Memory an animated picture may take on a pack (pixels of all its frames, 4 bytes each); the stage shows one pack, the ring many */
+const GIF_BUDGET_PIXELS: Record<PackSkinQuality, number> = { carousel: 8_000_000, stage: 16_000_000 };
 
 type ArtValue = { texture: THREE.CanvasTexture; update: (deltaMs: number) => void; dispose: () => void };
 
 async function createArt(req: PackSkinRequest, quality: PackSkinQuality): Promise<ArtValue | null> {
   let source: HTMLImageElement | null = null;
-  let gifUrl: string | null = null;
+  let animatedUrl: string | null = null;
   if (req.fileBase) {
     const file = await findArtFile(req.fileBase);
     if (file) {
       source = file.img;
-      if (file.ext === "gif") gifUrl = file.url;
+      if (file.ext === "gif") animatedUrl = file.url;
     }
   }
-  if (!source && req.cardImageUrl) source = await loadCanvasSafeImage(req.cardImageUrl);
+  if (!source && req.cardImageUrl) {
+    const card = await loadCanvasSafeImage(req.cardImageUrl);
+    if (card) {
+      source = card.img;
+      // Card artwork can be an animated GIF, like on the cards. Only a picture that loaded directly (with CORS) can be fetched again for its frames.
+      if (card.direct && !STILL_IMAGE_URL.test(req.cardImageUrl)) animatedUrl = req.cardImageUrl;
+    }
+  }
   if (!source) return null;
 
   const { w, h } = ART_SIZE[quality];
@@ -277,27 +291,50 @@ async function createArt(req: PackSkinRequest, quality: PackSkinQuality): Promis
   drawCover(source, source.naturalWidth || source.width, source.naturalHeight || source.height);
   texture.needsUpdate = true;
 
-  let frames: DecodedGifFrame[] | null = gifUrl ? await decodeAnimatedGifFrames(gifUrl) : null;
+  // An animated GIF shows its first frame right away; the animation takes over once all the frames are decoded.
+  let frames: DecodedGifFrame[] | null = null;
   let frameIndex = 0;
   let frameElapsed = 0;
-  if (frames) {
-    drawCover(frames[0].bitmap, frames[0].bitmap.width, frames[0].bitmap.height);
+  let lastTick = performance.now();
+  let disposed = false;
+  const drawFrame = (frame: DecodedGifFrame) => {
+    drawCover(frame.bitmap, frame.bitmap.width, frame.bitmap.height);
     texture.needsUpdate = true;
+  };
+  if (animatedUrl) {
+    void decodeAnimatedGifFrames(animatedUrl, { coverWidth: w, coverHeight: h, maxPixels: GIF_BUDGET_PIXELS[quality] }).then((decoded) => {
+      if (!decoded) return;
+      if (disposed) {
+        decoded.forEach((f) => f.bitmap.close());
+        return;
+      }
+      frames = decoded;
+      frameIndex = 0;
+      frameElapsed = 0;
+      lastTick = performance.now();
+      drawFrame(decoded[0]);
+    });
   }
 
   return {
     texture,
-    update: (deltaMs: number) => {
-      if (!frames) return;
-      frameElapsed += deltaMs;
-      if (frameElapsed < frames[frameIndex].durationMs) return;
-      frameElapsed %= frames[frameIndex].durationMs;
-      frameIndex = (frameIndex + 1) % frames.length;
-      const f = frames[frameIndex];
-      drawCover(f.bitmap, f.bitmap.width, f.bitmap.height);
-      texture.needsUpdate = true;
+    // The time comes from the clock, not from the caller: several packs can share one picture, and it still plays at its own speed.
+    update: () => {
+      const now = performance.now();
+      const dt = Math.min(100, now - lastTick);
+      lastTick = now;
+      if (!frames || dt <= 0) return;
+      frameElapsed += dt;
+      let moved = false;
+      while (frameElapsed >= frames[frameIndex].durationMs) {
+        frameElapsed -= frames[frameIndex].durationMs;
+        frameIndex = (frameIndex + 1) % frames.length;
+        moved = true;
+      }
+      if (moved) drawFrame(frames[frameIndex]);
     },
     dispose: () => {
+      disposed = true;
       frames?.forEach((f) => f.bitmap.close());
       frames = null;
       texture.dispose();

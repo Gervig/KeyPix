@@ -128,11 +128,38 @@ export type DecodedGifFrame = {
   durationMs: number;
 };
 
+/** How big the frames of a GIF need to be kept: they are drawn covering an area of this size, and may take this much memory */
+export type GifFrameLimit = {
+  coverWidth: number;
+  coverHeight: number;
+  /** Pixels of all frames together (4 bytes each) */
+  maxPixels: number;
+};
+
+/**
+ * The size to keep the frames of a GIF at: smaller than the GIF itself when it is bigger than the area it covers, or when its
+ * frames would take too much memory. Null means keep them as they are.
+ */
+export function gifFrameSize(
+  width: number,
+  height: number,
+  frameCount: number,
+  limit: GifFrameLimit,
+): { width: number; height: number } | null {
+  if (!(width > 0) || !(height > 0) || !(frameCount > 0)) return null;
+  let k = Math.min(1, Math.max(limit.coverWidth / width, limit.coverHeight / height));
+  const total = width * height * k * k * frameCount;
+  if (total > limit.maxPixels) k *= Math.sqrt(limit.maxPixels / total);
+  if (!(k < 0.999)) return null;
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+
 /**
  * Decodes all frames of an animated GIF using the browser's built-in WebCodecs ImageDecoder API.
  * Returns null if ImageDecoder is unsupported, CORS blocks fetch, or the GIF has <= 1 frame.
+ * With a `limit` the frames are made smaller when the GIF is bigger than needed (see `gifFrameSize`).
  */
-export async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFrame[] | null> {
+export async function decodeAnimatedGifFrames(url: string, limit?: GifFrameLimit): Promise<DecodedGifFrame[] | null> {
   const DecoderCtor = (globalThis as unknown as { ImageDecoder?: new (init: { data: BufferSource; type: string }) => {
     decode: (opts: { frameIndex: number }) => Promise<{ image: VideoFrame }>;
     tracks: { ready: Promise<void>; selectedTrack?: { frameCount: number } };
@@ -141,12 +168,16 @@ export async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFr
 
   if (!DecoderCtor) return null;
 
+  const frames: DecodedGifFrame[] = [];
   try {
     const response = await fetch(url);
     if (!response.ok) return null;
     const contentType = response.headers.get("content-type") || "";
     const isGifUrl = /\.gif(\?|#|$)/i.test(url);
-    if (!contentType.includes("gif") && !isGifUrl) return null;
+    if (!contentType.includes("gif") && !isGifUrl) {
+      void response.body?.cancel().catch(() => undefined);
+      return null;
+    }
 
     const buffer = await response.arrayBuffer();
     const decoder = new DecoderCtor({ data: buffer, type: "image/gif" });
@@ -158,17 +189,26 @@ export async function decodeAnimatedGifFrames(url: string): Promise<DecodedGifFr
       return null;
     }
 
-    const frames: DecodedGifFrame[] = [];
-    for (let i = 0; i < frameCount; i += 1) {
-      const { image } = await decoder.decode({ frameIndex: i });
-      const durationMs = Math.max(20, Math.round((image.duration ?? 100_000) / 1000));
-      const bitmap = await createImageBitmap(image);
-      image.close();
-      frames.push({ bitmap, durationMs });
+    try {
+      for (let i = 0; i < frameCount; i += 1) {
+        const { image } = await decoder.decode({ frameIndex: i });
+        try {
+          const durationMs = Math.max(20, Math.round((image.duration ?? 100_000) / 1000));
+          const size = limit ? gifFrameSize(image.displayWidth, image.displayHeight, frameCount, limit) : null;
+          const bitmap = size
+            ? await createImageBitmap(image, { resizeWidth: size.width, resizeHeight: size.height, resizeQuality: "medium" })
+            : await createImageBitmap(image);
+          frames.push({ bitmap, durationMs });
+        } finally {
+          image.close();
+        }
+      }
+    } finally {
+      decoder.close();
     }
-    decoder.close();
     return frames.length > 1 ? frames : null;
   } catch {
+    frames.forEach((f) => f.bitmap.close());
     return null;
   }
 }

@@ -861,4 +861,4 @@ div.fate-slot-body{cursor:default}
 .booster-packbar{position:absolute;top:12px;left:12px;z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 80px)}
 .booster-packbar .booster-status-pill{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .booster-cta.small{padding:8px 12px;font-size:12px;white-space:nowrap}
-@media (max-width:560px){.booster-select-info{left:56px;right:56px}}
+@media (max-width:560px){.booster-select-info{left:56px;right:56px}.booster-packbar .key-hint{display:none}}

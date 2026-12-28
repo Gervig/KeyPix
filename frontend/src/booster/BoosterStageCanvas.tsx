@@ -55,11 +55,15 @@ type Props = {
   onSelectCard: (index: number | null) => void;
   /** A face-down card was clicked while browsing */
   onRequestReveal: (index: number) => void;
+  /** A card in the browse stack was clicked: the simulator steps to the next card (or the line-up after the last) */
+  onBrowseAdvance: () => void;
   /** A card's reveal animation finished */
   onRevealed: (index: number) => void;
   onPackModelStatus?: (isCustom: boolean) => void;
 };
 
+const BROWSE_CARD_HALF_W = 0.75;
+const BROWSE_CARD_HALF_H = 1.05;
 const zeroPose = (): Pose => ({ x: 0, y: 0, z: 0, s: 1, rx: 0, ry: 0, rz: 0 });
 
 export function BoosterStageCanvas({
@@ -76,6 +80,7 @@ export function BoosterStageCanvas({
   onEmergeComplete,
   onSelectCard,
   onRequestReveal,
+  onBrowseAdvance,
   onRevealed,
   onPackModelStatus,
 }: Props) {
@@ -91,6 +96,7 @@ export function BoosterStageCanvas({
   const onEmergeCompleteRef = useRef(onEmergeComplete);
   const onSelectCardRef = useRef(onSelectCard);
   const onRequestRevealRef = useRef(onRequestReveal);
+  const onBrowseAdvanceRef = useRef(onBrowseAdvance);
   const onRevealedRef = useRef(onRevealed);
 
   packSkinRef.current = packSkin;
@@ -104,6 +110,7 @@ export function BoosterStageCanvas({
   onEmergeCompleteRef.current = onEmergeComplete;
   onSelectCardRef.current = onSelectCard;
   onRequestRevealRef.current = onRequestReveal;
+  onBrowseAdvanceRef.current = onBrowseAdvance;
   onRevealedRef.current = onRevealed;
 
   useEffect(() => {
@@ -345,11 +352,16 @@ export function BoosterStageCanvas({
       if (currentPhase === "browsing") {
         // The glowing, face-down card can be clicked as well as stepped past with the arrow.
         const front = browseRef.current;
-        if (isFaceDown(front) && revealingIdx === null && count > 0) {
+        if (revealingIdx !== null || count <= 0) return;
+        if (isFaceDown(front)) {
           if (raycaster.intersectObject(cardHandles[front].group, true).length > 0) {
             onRequestRevealRef.current(front);
           }
+          return;
         }
+        // Any card still in the stack: go to the next one, or to the full line-up after the last.
+        const stack = cardHandles.slice(front).map((h) => h.group);
+        if (raycaster.intersectObjects(stack, true).length > 0) onBrowseAdvanceRef.current();
         return;
       }
 
@@ -585,6 +597,8 @@ export function BoosterStageCanvas({
             if (rel === 0) {
               target.rx += tiltX;
               target.ry += tiltY;
+              // A tilted card swings its corners backwards; lift it by that much so they stay in front of the stack.
+              target.z += BROWSE_CARD_HALF_W * Math.abs(Math.sin(tiltY)) + BROWSE_CARD_HALF_H * Math.abs(Math.sin(tiltX)) + 0.03;
             }
           } else if (focused === i) {
             target = focusPose();

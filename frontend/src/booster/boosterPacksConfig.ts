@@ -206,7 +206,7 @@ export const boosterPacksConfig: BoosterPacksConfig = {
     minRadius: 4.0,
     rise: 0.34,
     sideTurn: 0.8,
-    backDim: 0.4,
+    backDim: 0.72,
     focusScale: 1.12,
     turnSpeed: 7,
     view: { height: 1.0, distance: 2.4, lookAtY: 0.4, lookAtZ: -1.5 },

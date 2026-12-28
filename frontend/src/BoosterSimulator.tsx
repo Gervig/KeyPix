@@ -581,6 +581,7 @@ export function BoosterSimulator({ onBack }: { onBack: () => void }) {
                 onEmergeComplete={handleEmerged}
                 onSelectCard={selectCard}
                 onRequestReveal={requestReveal}
+                onBrowseAdvance={stepNext}
                 onRevealed={handleRevealed}
                 onPackModelStatus={handlePackReady}
               />

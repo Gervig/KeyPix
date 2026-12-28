@@ -95,12 +95,12 @@ export function BoosterPackCarousel({ packs, index, selecting, onIndexChange, on
     renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.9;
+    renderer.toneMappingExposure = 1.2;
     const dom = renderer.domElement;
     container.appendChild(dom);
 
-    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.7);
     keyLight.position.set(3, 4.5, 5);
     scene.add(keyLight);
     const neonRim = new THREE.PointLight(0xd6f25d, 2.4, 14);

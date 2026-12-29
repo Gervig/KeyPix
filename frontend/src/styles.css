@@ -882,3 +882,9 @@ div.fate-slot-body{cursor:default}
 .booster-packbar .booster-status-pill{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .booster-cta.small{padding:8px 12px;font-size:12px;white-space:nowrap}
 @media (max-width:560px){.booster-select-info{left:56px;right:56px}.booster-packbar .key-hint{display:none}}
+
+/* Large grids: the browser skips layout, painting and image decoding for cards that are scrolled out of view.
+   The cards have a fixed aspect ratio, so skipping them does not change the page height. The zoomable fullscreen board
+   is left out because it is moved around with transforms. */
+.cell,.full-result-card,.name-search-card{content-visibility:auto}
+.board-fullscreen-content .cell{content-visibility:visible}

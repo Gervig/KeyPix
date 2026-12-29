@@ -231,7 +231,7 @@ function Board() {
   if (!board) return <section className="board-page"><p>{boardApi.loading ? "Loading board..." : boardApi.error || "Could not load the board."}</p></section>;
   return <section className="board-page">
     <div className="page-heading"><div><p className="eyebrow">DIAMOND BOARD</p><h1>Pick your <em>next obsession.</em></h1><p className="intro">A {board.grid.length} × {board.grid.length} board seeded from the tier-list workbook. T{board.grid.length} is the top corner.</p></div><div className="controls"><label>Random cells <input type="number" min="1" max={cells.length} value={randomCount} onChange={(event) => setRandomCount(Number(event.target.value))} /></label><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll selection ↗</button></div></div>
-    {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((fullName, index) => <div className="selection-item" key={`${fullName}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected onOpen={() => setModalName(fullName)} /></div>)}</div></section>}
+    {selected.length > 0 && <section className="selection-section"><div className="section-heading"><div><p className="eyebrow">RANDOM SELECTION</p><h2>{selected.length} cells copied to their own list.</h2></div><button onClick={() => setSelected(choose(randomCount, cells.length))}>Roll again ↗</button></div><div className="selection-list">{selectedNames.map((fullName, index) => <div className="selection-item" key={`${fullName}-${index}`}><span className="selection-number">RANDOM #{index + 1}</span><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected onOpen={setModalName} openName={fullName} /></div>)}</div></section>}
     <div className="board-label"><span>FULL BOARD · {cells.length} CELLS</span><div className="board-label-actions"><span>TOP CORNER = T{board.grid.length}</span><button type="button" onClick={() => { window.location.hash = "edit"; }}>Edit board ↗</button><button type="button" onClick={() => setBoardFullscreen(true)}>Fullscreen board ↗</button></div></div>
     <DiamondGrid rows={mainRows} images={images} highlighted={selectedNames} overrides={cardOverrides} onOpen={setModalName} />
     <TodoSection
@@ -245,7 +245,7 @@ function Board() {
       variant="page"
       renderCard={(fullName, index) => {
         const name = cardLabel(fullName, cardOverrides);
-        return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={() => setModalName(fullName)} />;
+        return <Cell key={`${fullName}-${index}`} name={name} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={todoSelected.includes(index)} onOpen={setModalName} openName={fullName} />;
       }}
     />
     <section className="name-search-section">
@@ -259,7 +259,7 @@ function Board() {
       />
       {searchQuery.trim() && <p className="name-search-count">{searchMatches.length} match{searchMatches.length === 1 ? "" : "es"}</p>}
       {searchQuery.trim() && <div className="name-search-grid">
-        {searchMatches.map((fullName, index) => <div className="name-search-card" key={`${fullName}-${index}`}><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={false} onOpen={() => setModalName(fullName)} /></div>)}
+        {searchMatches.map((fullName, index) => <div className="name-search-card" key={`${fullName}-${index}`}><Cell name={cardLabel(fullName, cardOverrides)} image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]} selected={false} onOpen={setModalName} openName={fullName} /></div>)}
       </div>}
     </section>
     <section className="missing-manual-section">
@@ -283,7 +283,7 @@ function Board() {
                 name={cardLabel(fullName, cardOverrides)}
                 image={images[fullCardContext(fullName, cardOverrides)] || images[fullName]}
                 selected={false}
-                onOpen={() => setModalName(fullName)}
+                onOpen={setModalName} openName={fullName}
               />
             </div>)}
           </div>}
@@ -395,6 +395,7 @@ function BoardFullscreenModal({ rows, images, highlighted, overrides, onOpen, on
 
 function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen, renderCell }: { rows: Array<Array<string | { name: string; row: number; col: number }>>; images: Record<string, ImageResult | null>; highlighted: string[]; overrides?: Record<string, CardOverride>; onOpen: (name: string) => void; renderCell?: (name: string, row: number, col: number) => React.ReactNode }) {
   let cellIndex = 0;
+  const highlightedSet = useMemo(() => new Set(highlighted), [highlighted]);
   return <div className="diamond-stage"><div className="diamond-grid">{rows.map((row, rowIndex) => <div className="diamond-row" key={rowIndex}>{row.map((fullName) => {
     const structured = typeof fullName === "object";
     const nameValue = structured ? fullName.name : fullName;
@@ -405,18 +406,24 @@ function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen, render
     cellIndex += 1;
     const name = cardLabel(nameValue, overrides);
     const context = fullCardContext(nameValue, overrides);
-    return <Cell key={`${nameValue}-${index}`} name={name} image={images[context] || images[nameValue] || images[name]} selected={Boolean(nameValue) && highlighted.includes(nameValue)} onOpen={() => onOpen(nameValue)} />;
+    return <Cell key={`${nameValue}-${index}`} name={name} image={images[context] || images[nameValue] || images[name]} selected={Boolean(nameValue) && highlightedSet.has(nameValue)} onOpen={onOpen} openName={nameValue} />;
   })}</div>)}</div></div>;
 }
 
-const Cell = memo(function Cell({ name, image, selected, onOpen }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void }) {
+// `onOpen` must be a stable function (a state setter) and the card is identified by `openName`: a fresh arrow function per
+// render would make every one of the ~1000 cells re-render whenever the page does.
+const Cell = memo(function Cell({ name, image, selected, onOpen, openName }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void; openName?: string }) {
   const source = assetUrl(image?.thumbnail_url || image?.image_url);
   // A full-frame crop means "already cropped" and must not be zoomed again.
   const crop = image?.crop && (image.crop.width < 0.999 || image.crop.height < 0.999) ? image.crop : undefined;
-  const zoom = crop ? 1 + ((crop.width + crop.height) / 2) * 0.35 : 1;
-  const position = crop ? `${(crop.x + crop.width / 2) * 100}% ${(crop.y + crop.height / 2) * 100}%` : "50% 50%";
-  return <button type="button" className={`cell ${selected ? "selected" : ""}`} title={`Open ${name}`} onClick={() => onOpen(name)}>
-    {source ? <RemoteImage source={source} alt="" className="cell-image" style={{ objectPosition: position, transform: `scale(${zoom})` }} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
+  const cropX = crop?.x ?? 0, cropY = crop?.y ?? 0, cropW = crop?.width ?? 1, cropH = crop?.height ?? 1;
+  const imageStyle = useMemo(() => {
+    if (!crop) return { objectPosition: "50% 50%", transform: "scale(1)" };
+    return { objectPosition: `${(cropX + cropW / 2) * 100}% ${(cropY + cropH / 2) * 100}%`, transform: `scale(${1 + ((cropW + cropH) / 2) * 0.35})` };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(crop), cropX, cropY, cropW, cropH]);
+  return <button type="button" className={`cell ${selected ? "selected" : ""}`} title={`Open ${name}`} onClick={() => onOpen(openName ?? name)}>
+    {source ? <RemoteImage source={source} alt="" className="cell-image" style={imageStyle} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
     <span>{name}</span>{selected && <b>★</b>}
   </button>;
 });

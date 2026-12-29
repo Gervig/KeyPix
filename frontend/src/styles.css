@@ -542,6 +542,9 @@ main:has(.dice-page){max-width:none;min-height:0;padding:18px 24px 14px}
 .dice-cell.landed{border-color:#ff6868;opacity:1}
 .dice-cell.landed::after{background:#ff686844}
 .dice-cell.picked{opacity:1;border-color:#d6f25d;z-index:3}
+.dice-cell.cursor{opacity:1;z-index:4;border-color:#fff;box-shadow:0 0 0 3px #ffffffcc,0 0 18px #fff8;animation:diceCursor 1s ease-in-out infinite}
+@keyframes diceCursor{50%{box-shadow:0 0 0 3px #fff,0 0 26px #fffc}}
+@media(prefers-reduced-motion:reduce){.dice-cell.cursor{animation:none}}
 .dice-cell.empty{background:#161816}
 .dice-cell-name{position:absolute;left:2px;right:2px;bottom:2px;background:#111c;border-radius:3px;font-size:10px;line-height:1.1;padding:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dice-cell-check{position:absolute;top:2px;right:4px;color:#d6f25d;font-style:normal;font-weight:700;text-shadow:0 1px 3px #000}
@@ -779,3 +782,83 @@ div.fate-slot-body{cursor:default}
 @media(max-width:700px){.edit-jump{flex-wrap:wrap}}
 
 .edit-board-page .selection-bar{top:calc(var(--edit-jump-height,52px) + 6px);z-index:50}
+
+/* ---- Booster pack simulator ---- */
+.booster-page{padding:24px 0 40px}
+.booster-heading{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.booster-heading h1{font-size:44px}
+.booster-meta{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:11px "DM Mono",monospace;color:#969d92}
+.booster-meta code{color:#d6f25d}
+.booster-stage-placeholder{border:1px solid #30352e;border-radius:10px;background:#171917;padding:36px;text-align:center;color:#969d92}
+.booster-preview-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start}
+.booster-preview-stage{border:1px solid #30352e;border-radius:10px;background:radial-gradient(circle at center,#1d221b 0%,#111211 100%);padding:16px;display:flex;flex-direction:column;align-items:center}
+.booster-card-canvas{width:100%;height:460px;cursor:grab}
+.booster-card-canvas:active{cursor:grabbing}
+.booster-preview-hint{margin:8px 0 0;font:11px "DM Mono",monospace;color:#969d92}
+.booster-preview-controls{border:1px solid #30352e;border-radius:10px;background:#171917;padding:20px;display:flex;flex-direction:column;gap:12px}
+.booster-preview-context{margin:0;color:#969d92;font-size:14px}
+.booster-stat-pills{display:flex;gap:8px;flex-wrap:wrap;font:700 12px "DM Mono",monospace}
+.booster-stat-pills span{border:1px solid #4a5145;border-radius:5px;padding:6px 10px;background:#111211}
+.booster-stat-pills .pts{border-color:#d6f25d;color:#d6f25d}
+.booster-preview-buttons{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px}
+.booster-preview-buttons button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:9px 6px;cursor:pointer;font:11px "DM Mono",monospace}
+.booster-step-note{margin:8px 0 0;font:11px/1.5 "DM Mono",monospace;color:#777e73}
+@media(max-width:860px){.booster-preview-layout{grid-template-columns:1fr}.booster-card-canvas{height:380px}}
+.booster-meta strong{color:#d6f25d}
+.booster-sim-layout{display:flex;flex-direction:column;gap:14px}
+.booster-stage-shell{position:relative;border:1px solid #30352e;border-radius:12px;background:radial-gradient(circle at 50% 42%,#21281f 0%,#111211 78%);overflow:hidden;box-shadow:0 0 60px #d6f25d0d}
+.booster-stage-canvas{width:100%;height:min(66vh,620px);cursor:pointer;touch-action:none}
+.booster-stage-overlay-bottom{position:absolute;left:16px;right:16px;bottom:16px;display:flex;justify-content:center;pointer-events:none}
+.booster-stage-overlay-bottom>*{pointer-events:auto}
+.booster-revealed-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:center}
+.booster-status-pill{background:#111211dd;border:1px solid #30352e;border-radius:999px;padding:9px 16px;font:11px "DM Mono",monospace;color:#c9cec4;backdrop-filter:blur(6px)}
+.booster-status-pill strong{color:#d6f25d}
+.booster-cta{background:#d6f25d;color:#111;border:0;border-radius:6px;padding:11px 18px;font-weight:700;cursor:pointer;box-shadow:0 8px 26px #0009}
+.booster-cta .key-hint{color:#111;border-color:#11111166}
+.booster-cta:disabled{opacity:.45;cursor:default}
+.booster-pull-strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.booster-pull-chip{display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:#171917;border:1px solid #30352e;border-left-width:4px;border-radius:7px;padding:10px 12px;color:#e9e8e5;text-align:left;cursor:pointer;transition:transform .12s,background .12s}
+.booster-pull-chip:hover,.booster-pull-chip.active{background:#222720;transform:translateY(-2px)}
+.booster-pull-chip .chip-tier{font:700 10px "DM Mono",monospace}
+.booster-pull-chip strong{font-size:13px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}
+.booster-pull-chip small{font:10px "DM Mono",monospace;color:#969d92}
+.booster-cta.ghost{background:#111211cc;color:#d6f25d;border:1px solid #4a5145;box-shadow:none;backdrop-filter:blur(6px)}
+.booster-cta.ghost .key-hint{color:#d6f25d;border-color:#d6f25d66}
+.booster-status-pill .key-hint{margin:0 2px;padding:0 5px;opacity:.85}
+.booster-nav-btn{position:absolute;top:50%;transform:translateY(-50%);width:54px;height:54px;border-radius:50%;border:1px solid #4a5145;background:#111211cc;color:#d6f25d;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(6px);transition:background .12s,border-color .12s,box-shadow .12s,opacity .12s}
+.booster-nav-btn.left{left:14px}
+.booster-nav-btn.right{right:14px}
+@media (max-width:560px){.booster-nav-btn{width:42px;height:42px}.booster-nav-btn.left{left:6px}.booster-nav-btn.right{right:6px}}
+.booster-nav-btn:hover:not(:disabled){background:#20231f;border-color:#d6f25d;box-shadow:0 0 18px #d6f25d44}
+.booster-nav-btn:disabled{opacity:.28;cursor:default}
+.booster-nav-btn.reveal{border-color:#d6f25d;animation:boosterNavPulse 1.3s ease-in-out infinite}
+@keyframes boosterNavPulse{0%,100%{box-shadow:0 0 0 0 #d6f25d55}50%{box-shadow:0 0 22px 6px #d6f25d55}}
+.booster-pull-chip.mystery{border-style:dashed;border-color:#4a5145}
+.booster-pull-chip.mystery .chip-tier{color:#969d92}
+.booster-pull-chip:disabled{cursor:default;opacity:.7}
+@media(prefers-reduced-motion:reduce){.booster-nav-btn.reveal{animation:none}}
+.booster-focus-banner{display:flex;justify-content:space-between;align-items:center;gap:16px;border:1px solid #d6f25d;border-radius:8px;background:#171917;padding:14px 18px}
+.booster-focus-banner h3{margin:0;font-size:20px}
+.booster-focus-banner h3 span{color:#969d92;font-weight:400}
+.booster-focus-right{display:flex;align-items:center;gap:14px}
+.booster-focus-right strong{font-size:22px;color:#d6f25d}
+.booster-focus-right button{border:1px solid #4a5145;background:#20231f;color:#d6f25d;border-radius:5px;padding:8px 12px;cursor:pointer;font:11px "DM Mono",monospace}
+.booster-mute{position:absolute;top:12px;right:12px;z-index:5;background:#20231fcc;backdrop-filter:blur(4px)}
+.booster-mute:hover{border-color:#d6f25d}
+/* Pack selection (the ring of packs) */
+.booster-stage-shell{min-height:min(66vh,620px)}
+.booster-carousel-layer{position:absolute;inset:0;transition:opacity .35s ease}
+.booster-carousel-layer.passive{pointer-events:none}
+.booster-carousel-layer.fading{opacity:0}
+.booster-carousel-canvas{width:100%;height:100%;cursor:default;touch-action:none}
+.booster-carousel-canvas canvas{display:block}
+.booster-select-info{position:absolute;top:18px;left:72px;right:72px;text-align:center;pointer-events:none;text-shadow:0 2px 14px #000c}
+.booster-select-info .eyebrow{margin:0 0 4px;color:#d6f25d}
+.booster-select-info h2{margin:0;font-size:clamp(22px,3.4vw,34px);line-height:1.1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.booster-select-info,.booster-revealed-actions{transition:opacity .3s ease}
+.booster-select-info.leaving,.booster-revealed-actions.leaving{opacity:0}
+.booster-select-detail{margin:6px 0 0;font:11px "DM Mono",monospace;color:#b4baaf}
+.booster-packbar{position:absolute;top:12px;left:12px;z-index:5;display:flex;align-items:center;gap:8px;max-width:calc(100% - 80px)}
+.booster-packbar .booster-status-pill{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.booster-cta.small{padding:8px 12px;font-size:12px;white-space:nowrap}
+@media (max-width:560px){.booster-select-info{left:56px;right:56px}.booster-packbar .key-hint{display:none}}

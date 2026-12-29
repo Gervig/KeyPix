@@ -99,3 +99,35 @@ export function pickRandom<T>(items: T[], random: () => number = Math.random): T
 export function totalScore(cards: DiceCell[]) {
   return cards.reduce((sum, card) => sum + card.points, 0);
 }
+
+export type MoveKey = "left" | "right" | "up" | "down";
+
+/** Movement keys: WASD and the arrow keys. */
+export function keyToMove(key: string): MoveKey | null {
+  switch (key.length === 1 ? key.toLowerCase() : key) {
+    case "a": case "ArrowLeft": return "left";
+    case "d": case "ArrowRight": return "right";
+    case "w": case "ArrowUp": return "up";
+    case "s": case "ArrowDown": return "down";
+    default: return null;
+  }
+}
+
+/** Horizontal movement picks the row, vertical movement picks the column (after the first roll). */
+export function moveToLineKind(move: MoveKey): "row" | "column" {
+  return move === "left" || move === "right" ? "row" : "column";
+}
+
+/** Free choice: move the cursor along the chosen line to the next card that can still be picked.
+ *  Movement across the line is ignored, so the cursor never leaves the row or column. Stays put at the end of the line. */
+export function moveAlongLine(cells: DiceCell[][], taken: TakenSet, line: Line, from: { x: number; y: number }, move: MoveKey): { x: number; y: number } {
+  const alongRow = line.kind === "row";
+  if (alongRow !== (move === "left" || move === "right")) return from;
+  const delta = move === "left" || move === "up" ? -1 : 1;
+  for (let position = (alongRow ? from.x : from.y) + delta; position >= 0 && position < cells.length; position += delta) {
+    const x = alongRow ? position : line.index;
+    const y = alongRow ? line.index : position;
+    if (available(cells, taken, x, y)) return { x, y };
+  }
+  return from;
+}

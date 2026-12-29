@@ -13,6 +13,9 @@ import {
   clampAnchor,
   eligibleFirstRolls,
   freeChoiceCells,
+  keyToMove,
+  moveAlongLine,
+  moveToLineKind,
   isAvailable,
   lineCells,
   pickRandom,
@@ -166,6 +169,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
   const [picks, setPicks] = useState<DiceCell[]>([]);
   const [taken, setTaken] = useState<Set<string>>(new Set());
   const [landed, setLanded] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null); // free choice: the card the keyboard has highlighted
   const [flying, setFlying] = useState<string | null>(null);
   const [rolling, setRolling] = useState(false);
   const [hasRolled, setHasRolled] = useState(false);
@@ -276,6 +280,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
     setPicks([]);
     setTaken(new Set());
     setLanded(null);
+    setCursor(null);
     setFlying(null);
     setRolling(false);
     setHasRolled(false);
@@ -400,6 +405,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
     if (!cells) return;
     const card = cells[y][x];
     const key = cellKey(x, y);
+    setCursor(null);
     setLanded(key);
     setFlying(key);
     await flyCard(key, picks.length, card.name);
@@ -459,6 +465,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
       return;
     }
     setLanded(cellKey(spot.x, spot.y));
+    setCursor({ x: spot.x, y: spot.y }); // the keyboard starts on the card you rolled twice
     setStep("free");
     busyRef.current = false;
   }
@@ -468,6 +475,14 @@ export function Dice({ onBack }: { onBack: () => void }) {
     if (lineCells(cells, taken, roll1, kind).length === 0) return;
     setLine({ kind, index: roll1 - 1 });
     setStep("roll2");
+  }
+
+  /** Space in the free choice: take the highlighted card (nothing happens while it is still the one you already own). */
+  function takeCursorCard() {
+    if (!cells || !line || !cursor || busyRef.current) return;
+    if (!freeChoiceCells(cells, taken, line).some((spot) => spot.x === cursor.x && spot.y === cursor.y)) return;
+    busyRef.current = true;
+    void takeCard(cursor.x, cursor.y);
   }
 
   function pickCell(x: number, y: number) {
@@ -502,11 +517,35 @@ export function Dice({ onBack }: { onBack: () => void }) {
     setMuted(!muted);
   }
 
+  // WASD / arrow keys: after the first roll horizontal = row, vertical = column; in the free choice they move along the line.
+  const keyboard = useRef({ onMove: (_move: ReturnType<typeof keyToMove> & string) => {}, active: false });
+  keyboard.current = {
+    active: phase === "play" && Boolean(cells) && !ended && !rolling && (step === "line" || step === "free"),
+    onMove: (move) => {
+      if (!cells || busyRef.current) return;
+      if (step === "line") selectLine(moveToLineKind(move));
+      else if (step === "free" && line && cursor) setCursor(moveAlongLine(cells, taken, line, cursor, move));
+    },
+  };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!keyboard.current.active || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.matches("input, textarea, select") || target.isContentEditable)) return;
+      const move = keyToMove(event.key);
+      if (!move) return;
+      event.preventDefault(); // the arrow keys must not scroll the page while playing
+      keyboard.current.onMove(move);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   useSpaceKey(
     phase === "cut"
       ? locked ? submitCut : null
       : phase === "play" && cells
-        ? ended ? newGame : step === "roll1" || step === "roll2" ? () => void rollDie() : () => undefined
+        ? ended ? newGame : step === "roll1" || step === "roll2" ? () => void rollDie() : step === "free" ? takeCursorCard : () => undefined
         : null,
     { phase: `${phase}${ended ? "-end" : ""}`, armDelayMs: ended ? 600 : 0 },
   );
@@ -606,8 +645,8 @@ export function Dice({ onBack }: { onBack: () => void }) {
     const prompt = ended
       ? "Game over"
       : step === "roll1" ? `Roll to light up a column and a row (pick ${picks.length + 1} of ${config.picks})`
-      : step === "line" ? `Rolled ${roll1}. Click a card, or the number, in column ${roll1} or row ${roll1}`
-      : step === "free" ? `Rolled ${roll2}: you already own that card. Free choice: pick any card on ${line?.kind} ${(line?.index ?? 0) + 1}`
+      : step === "line" ? `Rolled ${roll1}. Click a card, or the number, in column ${roll1} or row ${roll1}. Or press A / D / ← / → for the row, W / S / ↑ / ↓ for the column`
+      : step === "free" ? `Rolled ${roll2}: you already own that card. Free choice on ${line?.kind} ${(line?.index ?? 0) + 1}: click a card, or move along the ${line?.kind} with ${line?.kind === "row" ? "A / D / ← / →" : "W / S / ↑ / ↓"} and press Space`
       : flying ? "Your card"
       : `Roll again to pick a card on ${line?.kind} ${(line?.index ?? 0) + 1}`;
 
@@ -643,6 +682,7 @@ export function Dice({ onBack }: { onBack: () => void }) {
                 }
                 if (isTaken) tone += " taken";
                 if (landed === key) tone += flying === key ? " picked" : " landed";
+                if (step === "free" && cursor && cursor.x === x && cursor.y === y) tone += " cursor";
                 const { thumb, original } = sourceOf(cell.name);
                 return <DiceCellView
                   key={key}

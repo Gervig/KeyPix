@@ -16,7 +16,7 @@ import { Fate } from "./Fate";
 const Dice = lazy(() => import("./Dice").then((module) => ({ default: module.Dice })));
 const BoosterSimulator = lazy(() => import("./BoosterSimulator").then((module) => ({ default: module.BoosterSimulator })));
 import { useSpaceKey } from "./useSpaceKey";
-import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, type ImageResult } from "./imageShared";
+import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
 export const assetUrl = sharedAssetUrl;
@@ -413,17 +413,18 @@ function DiamondGrid({ rows, images, highlighted, overrides = {}, onOpen, render
 // `onOpen` must be a stable function (a state setter) and the card is identified by `openName`: a fresh arrow function per
 // render would make every one of the ~1000 cells re-render whenever the page does.
 const Cell = memo(function Cell({ name, image, selected, onOpen, openName }: { name: string; image?: ImageResult | null; selected: boolean; onOpen: (name: string) => void; openName?: string }) {
-  const source = assetUrl(image?.thumbnail_url || image?.image_url);
+  const url = image?.thumbnail_url || image?.image_url;
   // A full-frame crop means "already cropped" and must not be zoomed again.
   const crop = image?.crop && (image.crop.width < 0.999 || image.crop.height < 0.999) ? image.crop : undefined;
   const cropX = crop?.x ?? 0, cropY = crop?.y ?? 0, cropW = crop?.width ?? 1, cropH = crop?.height ?? 1;
-  const imageStyle = useMemo(() => {
-    if (!crop) return { objectPosition: "50% 50%", transform: "scale(1)" };
-    return { objectPosition: `${(cropX + cropW / 2) * 100}% ${(cropY + cropH / 2) * 100}%`, transform: `scale(${1 + ((cropW + cropH) / 2) * 0.35})` };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [Boolean(crop), cropX, cropY, cropW, cropH]);
+  const hasCrop = Boolean(crop);
+  const focus = useMemo(() => (hasCrop ? { x: cropX + cropW / 2, y: cropY + cropH / 2 } : undefined), [hasCrop, cropX, cropY, cropW, cropH]);
+  const zoom = hasCrop ? 1 + ((cropW + cropH) / 2) * 0.35 : 1;
+  // The small copy is already cut around the focus point; the full-size fallback is positioned with object-position.
+  const thumbStyle = useMemo(() => ({ objectPosition: "50% 50%", transform: `scale(${zoom})` }), [zoom]);
+  const originalStyle = useMemo(() => ({ objectPosition: focus ? `${focus.x * 100}% ${focus.y * 100}%` : "50% 50%", transform: `scale(${zoom})` }), [focus, zoom]);
   return <button type="button" className={`cell ${selected ? "selected" : ""}`} title={`Open ${name}`} onClick={() => onOpen(openName ?? name)}>
-    {source ? <RemoteImage source={source} alt="" className="cell-image" style={imageStyle} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
+    {url ? <ThumbImage url={url} alt="" className="cell-image" style={thumbStyle} originalStyle={originalStyle} focus={focus} /> : <div className="image-placeholder">{image === null ? "No image" : "Loading image"}</div>}
     <span>{name}</span>{selected && <b>★</b>}
   </button>;
 });

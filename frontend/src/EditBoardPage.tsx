@@ -6,6 +6,7 @@ import { applyMove, countFilled, diffMoves, diamondRows, squareRows, readBoardLa
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
 import { assetUrl, ImageModal, type CardOverride } from "./main";
+import { ThumbImage } from "./imageShared";
 import { boardPercent, compareContexts, CONTEXT_SORT_LABELS, type ContextSortDirection, type ContextSortKey } from "./contextSort";
 import { cleanContextInput, contextInputProblem, contextRenames } from "./contextRename";
 
@@ -63,7 +64,7 @@ const BoardSlot = memo(function BoardSlot({ name, row, col, tier, points, hue, m
     >
       {hue !== null && <i className="tier-badge">{tier}</i>}
       {occupied ? <>
-        {imageUrl ? <img src={imageUrl} alt="" draggable={false} loading="lazy" decoding="async" /> : <span className="edit-slot-placeholder" />}
+        {imageUrl ? <ThumbImage url={imageUrl} className="" draggable={false} /> : <span className="edit-slot-placeholder" />}
         <span>{name}</span>
       </> : <><b>{slotRef(row, col)}</b>{heldName && <em>{`Place ${heldName}`}</em>}</>}
     </button>
@@ -796,7 +797,7 @@ export function EditBoardPage() {
                           matched={matchKeys.has(key)}
                           pulse={highlight === key}
                           heldName={cell.name ? "" : held?.name ?? ""}
-                          imageUrl={assetUrl(imageUrl) || ""}
+                          imageUrl={imageUrl || ""}
                           onPlace={onSlotPlace}
                           onOpen={onSlotOpen}
                           onDown={onSlotDown}
@@ -832,7 +833,7 @@ export function EditBoardPage() {
                 onClick={() => setHeld({ name, from: { type: "todo", name } })}
                 onDoubleClick={() => setModalName(name)}
               >
-                {images[name]?.thumbnail_url || images[name]?.image_url ? <img src={assetUrl(images[name]?.thumbnail_url || images[name]?.image_url)} alt="" draggable={false} /> : null}
+                <ThumbImage url={images[name]?.thumbnail_url || images[name]?.image_url} className="" draggable={false} />
                 <span>{cardLabel(name)}</span>
               </button>
             )}
@@ -1043,7 +1044,7 @@ export function EditBoardPage() {
                         const source = image?.thumbnail_url || image?.image_url;
                         return (
                           <button type="button" className="context-card-button" key={name} onClick={() => setModalName(name)} title={name}>
-                            {source ? <img src={assetUrl(source)} alt="" draggable={false} /> : <span className="context-card-placeholder" />}
+                            {source ? <ThumbImage url={source} className="" draggable={false} /> : <span className="context-card-placeholder" />}
                             <span className="context-card-name">{displayName}</span>
                             <b className={inTodo ? "context-card-status todo" : "context-card-status board"} aria-label={inTodo ? "In TODO" : "On board"}>
                               {inTodo ? "×" : "✓"}

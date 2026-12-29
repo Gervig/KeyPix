@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { gameConfig } from "./gameConfig";
 import { composeCardName, useBoard } from "./boardApi";
-import { diamondRows as buildDiamondRows, tierOf } from "./boardLayout";
+import { diamondRows as buildDiamondRows, tierHue, tierOf } from "./boardLayout";
 import { adjacentComboCells, assignMazeCards, comboColor, comboSize, isComboStep, selectionCount, type ComboMode } from "./mazeLogic";
 import { TodoSection } from "./TodoSection";
 import { ZoomPanViewport } from "./ZoomPanViewport";
@@ -1098,6 +1098,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [pinsVisible, setPinsVisible] = useState(true);
   const pinToolRef = useRef<PinTool | null>(null);
   pinToolRef.current = pinTool;
+  const [mazeShowPoints, setMazeShowPoints] = useState(false); // finished game: show every visible card's tier (top left) and points (top right)
   const [mazeShowCombos, setMazeShowCombos] = useState(false); // finished game, Adjacent combo mode: highlight the adjacent combos on the board
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
   const [mazeZoom, setMazeZoom] = useState(1);
@@ -1206,6 +1207,13 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return Math.max(1, 40 - tier);
   }
 
+  function mazeCardTier(position: number) {
+    const sourceIndex = gridIndexes[position];
+    if (!board || sourceIndex === undefined || sourceIndex < 0) return null;
+    const boardSize = board.grid.length;
+    return tierOf(Math.floor(sourceIndex / boardSize), sourceIndex % boardSize, boardSize);
+  }
+
   useEffect(() => {
     if (!board || !mazeMode) return;
     const random = seededRandom(seed);
@@ -1256,7 +1264,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onDown); };
   }, [pinTool]);
 
-  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); } }, [ended]);
+  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); setMazeShowPoints(false); } }, [ended]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1431,6 +1439,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   // Combo reveal: clusters of touching same-context cards among the cards the player may see (all of them after "Reveal maze").
   const canRevealCombos = ended && comboMode === "adjacent";
+  const mazeTotalScore = attempts.reduce((sum, attempt) => sum + attempt.score, 0);
   const comboContextAt = gridIndexes.map((sourceIndex, position) => position === center || sourceIndex < 0 || !cells[sourceIndex] ? "" : cardContext(cells[sourceIndex]));
   const comboContextOrder = Array.from(new Set(comboContextAt.filter(Boolean))).sort();
   const revealedCombos = canRevealCombos && mazeShowCombos ? adjacentComboCells(comboContextAt, size, fogVisible) : new Map<number, string>();
@@ -1441,6 +1450,30 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     position !== center && !usedPositions.has(position) && !path.includes(position)
     && positionIsAdjacent(path[path.length - 1], position)
     && mazeSelectionCount([...path, position]) <= gameConfig.mazeRun.movesPerAttempt);
+  // Session highscores: shown beside the results and, in fullscreen, behind the board.
+  const mazeHighscoreList = <>
+    <p className="eyebrow">SESSION HIGHSCORES</p>
+    {mazeHighscores.length === 0
+      ? <p className="empty-result">No scores yet.</p>
+      : mazeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.seed}-${highscore.score}`}>
+          <span>#{index + 1}</span><strong>{highscore.seed}{highscore.fog ? " · fog" : ""}{highscore.forgiving ? " · forgiving" : ""}</strong><b>{highscore.score}</b>
+        </div>)}
+  </>;
+
+  // Attempts with their cards, led by the running total. Shown below the board and, in fullscreen, behind it.
+  const mazeAttemptList = <>
+    <div className="maze-attempt-total"><span>{ended ? "Final score" : "Total"}</span><strong>{mazeTotalScore}<small> pts</small></strong><em>Attempt {Math.min(attemptNumber, gameConfig.mazeRun.attemptsPerSeed)} / {gameConfig.mazeRun.attemptsPerSeed}</em></div>
+    {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt, attemptIndex) => <article className="maze-attempt-row" key={attempt.id} style={{ borderLeftColor: attemptColor(attemptIndex) }}>
+      <strong>{attempt.score}</strong>
+      <div>{attempt.positions.map((position) => {
+        const sourceIndex = gridIndexes[position];
+        const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
+        const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
+        return <div className="maze-attempt-card" key={position} title={name}>{source ? <RemoteImage source={source} alt={name} className="maze-attempt-card-image" /> : null}</div>;
+      })}</div>
+    </article>)}
+  </>;
+
   const mazeCanSubmit = (mazeSelectionCount() === gameConfig.mazeRun.movesPerAttempt || fogDeadEnd) && attempts.length < gameConfig.mazeRun.attemptsPerSeed;
   useSpaceKey(
     !board || !mazeMode ? null : ended ? newMazeGame : mazeCanSubmit ? submitMazeAttempt : () => undefined,
@@ -1524,6 +1557,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             {ended
               ? <>
                 {canRevealCombos && <button type="button" className="maze-fs-action" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
+                <button type="button" className="maze-fs-action" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>
                 {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
                 <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
               </>
@@ -1536,6 +1570,8 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           </div>
           {pinToolbar}
         </div>}
+        {mazeFullscreen && <div className="maze-fs-highscores maze-highscores" aria-label="Session highscores">{mazeHighscoreList}</div>}
+        {mazeFullscreen && <div className="maze-fs-score maze-attempts-list" aria-label="Attempts and score">{mazeAttemptList}</div>}
         <div
           ref={mazeViewportRef}
           className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
@@ -1592,6 +1628,13 @@ function MazeRun({ onBack }: { onBack: () => void }) {
                 ? <span className="maze-start">START</span>
                 : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
               {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
+              {mazeShowPoints && ended && !hidden && position !== center && name && (() => {
+                const tier = mazeCardTier(position);
+                return tier === null ? null : <>
+                  <span className="maze-card-tier" style={{ color: `hsl(${tierHue(tier, board?.grid.length ?? size)} 85% 68%)` }}>T{tier}</span>
+                  <span className="maze-card-points">{mazeCardScore(position)}</span>
+                </>;
+              })()}
               {pinsVisible && !hidden && pins.has(position) && <span className="maze-pin"><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>}
             </button>;
           })}
@@ -1606,6 +1649,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
           {attemptNumber >= gameConfig.mazeRun.attemptsPerSeed ? "Finish attempt" : "Submit attempt"} <kbd className="key-hint">Space</kbd>
         </button>
         {canRevealCombos && <button type="button" className="maze-submit" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
+        {ended && <button type="button" className="maze-submit" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);
@@ -1621,23 +1665,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     <div className="maze-results">
       <section>
         <p className="eyebrow">ATTEMPTS</p>
-        {attempts.length === 0 ? <p className="empty-result">No attempts yet.</p> : attempts.map((attempt, attemptIndex) => <article className="maze-attempt-row" key={attempt.id} style={{ borderLeftColor: attemptColor(attemptIndex) }}>
-          <strong>{attempt.score}</strong>
-          <div>{attempt.positions.map((position) => {
-            const sourceIndex = gridIndexes[position];
-            const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
-            const source = assetUrl(images[name]?.thumbnail_url || images[name]?.image_url);
-            return <div className="maze-attempt-card" key={position} title={name}>{source ? <RemoteImage source={source} alt={name} className="maze-attempt-card-image" /> : null}</div>;
-          })}</div>
-        </article>)}
+        {mazeAttemptList}
       </section>
       <aside className="maze-highscores">
-        <p className="eyebrow">SESSION HIGHSCORES</p>
-        {mazeHighscores.length === 0
-          ? <p className="empty-result">No scores yet.</p>
-          : mazeHighscores.map((highscore, index) => <div className="maze-highscore-row" key={`${highscore.seed}-${highscore.score}`}>
-              <span>#{index + 1}</span><strong>{highscore.seed}{highscore.fog ? " · fog" : ""}{highscore.forgiving ? " · forgiving" : ""}</strong><b>{highscore.score}</b>
-            </div>)}
+        {mazeHighscoreList}
       </aside>
     </div>
   </section>;

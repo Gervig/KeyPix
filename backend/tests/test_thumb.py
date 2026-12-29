@@ -85,4 +85,33 @@ def test_thumbnail_is_square_small_and_cached(client):
 
 def test_thumbnail_rejects_non_http_urls(client):
     assert client.get("/api/v1/images/thumb", params={"url": "file:///etc/passwd"}).status_code == 422
-    assert client.get("/api/v1/images/thumb", params={"url": "/uploads/x.jpg"}).status_code == 422
+    assert client.get("/api/v1/images/thumb", params={"url": "ftp://example.com/x.jpg"}).status_code == 422
+    assert client.get("/api/v1/images/thumb", params={"url": "/etc/passwd"}).status_code == 422
+
+
+def test_local_upload_is_shrunk_from_disk(client, tmp_path):
+    uploads = tmp_path / "uploads"
+    uploads.mkdir(exist_ok=True)
+    big = io.BytesIO()
+    Image.new("RGB", (1600, 800), (10, 120, 220)).save(big, format="JPEG")
+    (uploads / "big.jpg").write_bytes(big.getvalue())
+    response = client.get("/api/v1/images/thumb", params={"url": "/uploads/big.jpg", "size": 64})
+    assert response.status_code == 200
+    assert Image.open(io.BytesIO(response.content)).size == (64, 64)
+    assert client.calls == []  # nothing was downloaded
+    assert client.get("/api/v1/images/thumb", params={"url": "/uploads/missing.jpg"}).status_code == 404
+    assert client.get("/api/v1/images/thumb", params={"url": "/uploads/../secret.jpg"}).status_code in (404, 422)
+
+
+def test_thumbnail_focus_picks_which_part_is_kept(client, tmp_path):
+    uploads = tmp_path / "uploads"
+    uploads.mkdir(exist_ok=True)
+    wide = Image.new("RGB", (400, 100), (255, 0, 0))
+    wide.paste((0, 0, 255), (300, 0, 400, 100))  # the right quarter is blue
+    buffer = io.BytesIO()
+    wide.save(buffer, format="PNG")
+    (uploads / "wide.png").write_bytes(buffer.getvalue())
+    left = Image.open(io.BytesIO(client.get("/api/v1/images/thumb", params={"url": "/uploads/wide.png", "size": 50, "fx": 0}).content))
+    right = Image.open(io.BytesIO(client.get("/api/v1/images/thumb", params={"url": "/uploads/wide.png", "size": 50, "fx": 1}).content))
+    assert left.getpixel((25, 25))[0] > 200  # red
+    assert right.getpixel((25, 25))[2] > 200  # blue

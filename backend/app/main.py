@@ -64,11 +64,14 @@ THUMB_HEADERS = {
 }
 
 
-def make_thumbnail(data: bytes, size: int) -> bytes:
-    """Square cover-crop JPEG of `size` pixels, used by the big card grids."""
+def make_thumbnail(data: bytes, size: int, centering: tuple[float, float] = (0.5, 0.5)) -> bytes:
+    """Square cover-crop JPEG of `size` pixels, used by the big card grids.
+
+    `centering` is the same idea as CSS object-position: where in the picture the square is cut from. Animated images
+    become a still of their first frame."""
     with Image.open(io.BytesIO(data)) as opened:
         image = ImageOps.exif_transpose(opened).convert("RGB")
-    image = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS)
+    image = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS, centering=centering)
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=82, optimize=True)
     return buffer.getvalue()
@@ -345,6 +348,8 @@ def create_app(
     async def image_thumb(
         url: str = Query(..., min_length=1, max_length=2048),
         size: int = Query(200, ge=32, le=512),
+        fx: float = Query(0.5, ge=0, le=1),
+        fy: float = Query(0.5, ge=0, le=1),
     ):
         """Small cached copy of a remote card image.
 
@@ -352,10 +357,28 @@ def create_app(
         hundreds of full-size images from other websites on every visit. This keeps a resized copy on disk
         (keyed by URL and size) and serves it with a long-lived Cache-Control header.
         """
-        if not url.startswith(("http://", "https://")):
+        local_file: Path | None = None
+        version = ""
+        if url.startswith("/uploads/"):
+            # Uploaded cards are full-size files on this server: shrink them from disk instead of downloading them again.
+            local_file = (uploads_root / Path(url).name).resolve()
+            if local_file.parent != uploads_root or not local_file.is_file():
+                raise HTTPException(status_code=404, detail="Image not found")
+            stat = local_file.stat()
+            version = f"|{stat.st_mtime_ns}|{stat.st_size}"  # a re-cropped upload keeps its name but must get a new thumbnail
+        elif not url.startswith(("http://", "https://")):
             raise HTTPException(status_code=422, detail="Image URL is not allowed")
-        digest = hashlib.sha256(f"{size}|{url}".encode()).hexdigest()[:40]
+        digest = hashlib.sha256(f"{size}|{fx:.3f}|{fy:.3f}|{url}{version}".encode()).hexdigest()[:40]
         path = thumbs_root / f"{digest}.jpg"
+        if local_file is not None and not path.exists():
+            try:
+                data = await asyncio.to_thread(lambda: make_thumbnail(local_file.read_bytes(), size, (fx, fy)))
+            except (ValueError, OSError):
+                logger.warning("thumb_failed file=%s", local_file.name)
+                raise HTTPException(status_code=502, detail="Could not create a thumbnail")
+            temporary = path.with_suffix(".tmp")
+            temporary.write_bytes(data)
+            temporary.replace(path)
         if not path.exists():
             async with thumb_slots:
                 if not path.exists():
@@ -366,7 +389,7 @@ def create_app(
                             source = upstream.content
                         if not source or len(source) > MAX_THUMB_SOURCE_BYTES:
                             raise ValueError("empty or oversized image")
-                        data = await asyncio.to_thread(make_thumbnail, source, size)
+                        data = await asyncio.to_thread(make_thumbnail, source, size, (fx, fy))
                     except (httpx.HTTPError, ValueError, OSError):
                         logger.warning("thumb_failed url=%s", url[:120])
                         raise HTTPException(status_code=502, detail="Could not create a thumbnail")

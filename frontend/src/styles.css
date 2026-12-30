@@ -893,7 +893,7 @@ div.fate-slot-body{cursor:default}
 .maze-heatmap{position:absolute;inset:0;z-index:4;pointer-events:none}
 .maze-heatmap-canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
 .maze-heatmap-labels{position:absolute;inset:0;display:grid;gap:3px;container-type:size}
-.maze-heatmap-labels span{position:relative;container-type:inline-size;min-width:0}
+.maze-heatmap-labels>span{position:relative;container-type:inline-size;min-width:0}
 .maze-heatmap-labels b{position:absolute;top:1px;right:1px;padding:0 3px;border-radius:3px;background:#111d;color:#fff;font:700 clamp(6px,17cqw,15px)/1.25 "DM Mono",monospace;text-shadow:0 1px 3px #000}
 .maze-board-heatmap .maze-card-tier,.maze-board-heatmap .maze-card-points{visibility:hidden}
 .maze-heatmap-controls{display:grid;gap:8px;padding:8px 2px 4px}
@@ -908,3 +908,5 @@ div.fate-slot-body{cursor:default}
 .maze-heatmap-ticks span:first-child{transform:none}
 .maze-heatmap-ticks span:last-child{transform:translateX(-100%)}
 .maze-fs-heatmap{width:240px;padding:6px 12px 8px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
+.maze-pin.maze-pin-top{right:auto;left:50%;transform:translateX(-50%)}
+.maze-heatmap-labels .maze-pin{z-index:2}

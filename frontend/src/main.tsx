@@ -1230,6 +1230,8 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     [mazeShowPoints, mazeShowHeatmap, ended, size, center, gridIndexes, board],
   );
 
+  // With points revealed the pin moves to the top middle of the card so it does not cover the points in the top right.
+  const mazePinMark = (position: number, topMiddle: boolean) => <span className={`maze-pin ${topMiddle ? "maze-pin-top" : ""}`}><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>;
   const mazeHeatmapField = useMemo(() => (mazeHeatmapCells.length > 0 ? smoothField(mazeHeatmapCells, size, size) : null), [mazeHeatmapCells, size]);
   // Opacity slider and colour bar, shown under the heatmap button (side panel and fullscreen toolbar)
   const mazeHeatmapControls = mazeHeatmapField && <div className="maze-heatmap-controls">
@@ -1634,7 +1636,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               return <line key={`${from}-${position}`} x1={x1} y1={y1} x2={x2} y2={y2} />;
             })}
           </svg>
-          {mazeHeatmapField && <MazeHeatmap field={mazeHeatmapField} cells={mazeHeatmapCells} columns={size} rows={size} opacity={mazeHeatmapOpacity} />}
+          {mazeHeatmapField && <MazeHeatmap field={mazeHeatmapField} cells={mazeHeatmapCells} columns={size} rows={size} opacity={mazeHeatmapOpacity} renderPin={(position) => (pinsVisible && pins.has(position) ? mazePinMark(position, true) : null)} />}
           {Array.from({ length: size * size }, (_, position) => {
             const sourceIndex = gridIndexes[position];
             const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
@@ -1671,7 +1673,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
                   <span className="maze-card-points">{mazeCardScore(position)}</span>
                 </>;
               })()}
-              {pinsVisible && !hidden && pins.has(position) && <span className="maze-pin"><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>}
+              {pinsVisible && !hidden && pins.has(position) && mazePinMark(position, mazeShowPoints && ended)}
             </button>;
           })}
         </div>

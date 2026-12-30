@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { bandEdges, HEATMAP_PALETTE, paintHeatmap, type HeatmapField } from "./heatmapMath";
 
 /** Smoothed contour heatmap laid over the maze board. `cells` holds each card's points (null = none). */
-export function MazeHeatmap({ field, cells, columns, rows, opacity }: { field: HeatmapField; cells: readonly (number | null)[]; columns: number; rows: number; opacity: number }) {
+export function MazeHeatmap({ field, cells, columns, rows, opacity, renderPin }: { field: HeatmapField; cells: readonly (number | null)[]; columns: number; rows: number; opacity: number; renderPin?: (index: number) => ReactNode }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -14,9 +14,9 @@ export function MazeHeatmap({ field, cells, columns, rows, opacity }: { field: H
   }, [field]);
   return <div className="maze-heatmap" aria-label="Points heatmap" role="img">
     <canvas ref={canvasRef} className="maze-heatmap-canvas" style={{ opacity }} />
-    {/* The cards' own point badges sit under the heatmap, so the numbers are repeated on top of it */}
+    {/* The cards' own point badges and pins sit under the heatmap, so they are repeated on top of it */}
     <div className="maze-heatmap-labels" style={{ gridTemplateColumns: `repeat(${columns}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)` }}>
-      {cells.map((value, index) => <span key={index}>{value === null ? "" : <b>{value}</b>}</span>)}
+      {cells.map((value, index) => <span key={index}>{renderPin?.(index)}{value === null ? "" : <b>{value}</b>}</span>)}
     </div>
   </div>;
 }

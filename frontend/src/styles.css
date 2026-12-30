@@ -890,14 +890,21 @@ div.fate-slot-body{cursor:default}
 .board-fullscreen-content .cell{content-visibility:visible}
 
 /* Smoothed heatmap laid over the maze board (above the cards, below nothing the player needs to click) */
-.maze-heatmap{position:absolute;inset:0;z-index:6;pointer-events:none}
-.maze-heatmap-canvas{position:absolute;inset:0;width:100%;height:100%;opacity:.74;image-rendering:auto}
+.maze-heatmap{position:absolute;inset:0;z-index:4;pointer-events:none}
+.maze-heatmap-canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
 .maze-heatmap-labels{position:absolute;inset:0;display:grid;gap:3px;container-type:size}
 .maze-heatmap-labels span{position:relative;container-type:inline-size;min-width:0}
 .maze-heatmap-labels b{position:absolute;top:1px;right:1px;padding:0 3px;border-radius:3px;background:#111d;color:#fff;font:700 clamp(6px,17cqw,15px)/1.25 "DM Mono",monospace;text-shadow:0 1px 3px #000}
 .maze-board-heatmap .maze-card-tier,.maze-board-heatmap .maze-card-points{visibility:hidden}
-.maze-heatmap-legend{position:absolute;right:1%;top:27%;bottom:27%;display:flex;gap:3px;padding:5px 4px 5px 6px;border-radius:6px;background:#111d}
-.maze-heatmap-bar{display:flex;flex-direction:column;width:10px}
+.maze-heatmap-controls{display:grid;gap:8px;padding:8px 2px 4px}
+.maze-heatmap-opacity{display:grid;gap:4px;font:600 10px "DM Mono",monospace;color:#969d92;text-transform:uppercase;letter-spacing:.06em}
+.maze-heatmap-opacity b{color:#d6f25d}
+.maze-heatmap-opacity input{width:100%;accent-color:#d6f25d;cursor:pointer}
+.maze-heatmap-legend{display:grid;gap:3px}
+.maze-heatmap-bar{display:flex;height:12px;border-radius:3px;overflow:hidden}
 .maze-heatmap-bar i{flex:1}
-.maze-heatmap-ticks{position:relative;width:18px;font:600 10px "DM Mono",monospace;color:#e9e8e5}
-.maze-heatmap-ticks span{position:absolute;left:0;transform:translateY(50%)}
+.maze-heatmap-ticks{position:relative;height:14px;font:600 10px "DM Mono",monospace;color:#e9e8e5}
+.maze-heatmap-ticks span{position:absolute;top:0;transform:translateX(-50%)}
+.maze-heatmap-ticks span:first-child{transform:none}
+.maze-heatmap-ticks span:last-child{transform:translateX(-100%)}
+.maze-fs-heatmap{width:240px;padding:6px 12px 8px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}

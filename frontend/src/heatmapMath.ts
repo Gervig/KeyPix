@@ -1,10 +1,22 @@
 /** Smoothed contour heatmap of the points on the maze board. Pure maths, drawn by MazeHeatmap.tsx. */
 
-/** Colour bands from the highest value (first) to the lowest (last). */
-export const HEATMAP_PALETTE = [
-  "#1a7fd1", "#0f96a0", "#0f9070", "#0f9a40", "#1a9e12", "#4ba316", "#8ba813", "#bba015",
-  "#ec7a18", "#f06358", "#f25588", "#f23fc0", "#e535ee", "#b052ee", "#8060f0", "#4a67f5",
-] as const;
+const RAMP = ["#313695", "#4575b4", "#74add1", "#abd9e9", "#e0f3f8", "#ffffbf", "#fee090", "#fdae61", "#f46d43", "#d73027", "#a50026"];
+
+function rampColours(count: number): string[] {
+  const channels = RAMP.map((hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]);
+  return Array.from({ length: count }, (_, index) => {
+    const position = (index / (count - 1)) * (channels.length - 1);
+    const from = Math.min(channels.length - 2, Math.floor(position));
+    const mix = position - from;
+    return "#" + [0, 1, 2].map((channel) => Math.round(channels[from][channel] * (1 - mix) + channels[from + 1][channel] * mix).toString(16).padStart(2, "0")).join("");
+  });
+}
+
+/**
+ * Colour bands from the highest value (first) to the lowest (last): a cold-to-hot scale where the lowest points are deep
+ * blue, the middle is pale yellow and the highest points are dark red, so the two ends can not be mistaken for each other.
+ */
+export const HEATMAP_PALETTE: readonly string[] = rampColours(16).reverse();
 
 export type HeatmapField = { width: number; height: number; values: Float32Array; min: number; max: number };
 

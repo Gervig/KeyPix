@@ -16,6 +16,7 @@ import { Fate } from "./Fate";
 const Dice = lazy(() => import("./Dice").then((module) => ({ default: module.Dice })));
 const BoosterSimulator = lazy(() => import("./BoosterSimulator").then((module) => ({ default: module.BoosterSimulator })));
 import { useSpaceKey } from "./useSpaceKey";
+import { MazeHeatmap } from "./MazeHeatmap";
 import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
@@ -1106,6 +1107,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [pinsVisible, setPinsVisible] = useState(true);
   const pinToolRef = useRef<PinTool | null>(null);
   pinToolRef.current = pinTool;
+  const [mazeShowHeatmap, setMazeShowHeatmap] = useState(false); // smoothed heatmap of the points, only offered while points are shown
   const [mazeShowPoints, setMazeShowPoints] = useState(false); // finished game: show every visible card's tier (top left) and points (top right)
   const [mazeShowCombos, setMazeShowCombos] = useState(false); // finished game, Adjacent combo mode: highlight the adjacent combos on the board
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
@@ -1215,6 +1217,17 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return Math.max(1, 40 - tier);
   }
 
+  // Points of every card on the maze board, row by row; the start tile and empty slots have none and are filled in by smoothing.
+  const mazeHeatmapCells = useMemo(
+    () => {
+      if (!mazeShowPoints || !mazeShowHeatmap || !ended || !board) return [];
+      const names = board.grid.flat();
+      return Array.from({ length: size * size }, (_, position) => (position === center || !(gridIndexes[position] >= 0 && names[gridIndexes[position]]) ? null : mazeCardScore(position)));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mazeShowPoints, mazeShowHeatmap, ended, size, center, gridIndexes, board],
+  );
+
   function mazeCardTier(position: number) {
     const sourceIndex = gridIndexes[position];
     if (!board || sourceIndex === undefined || sourceIndex < 0) return null;
@@ -1272,7 +1285,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onDown); };
   }, [pinTool]);
 
-  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); setMazeShowPoints(false); } }, [ended]);
+  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); setMazeShowPoints(false); setMazeShowHeatmap(false); } }, [ended]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1566,6 +1579,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               ? <>
                 {canRevealCombos && <button type="button" className="maze-fs-action" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
                 <button type="button" className="maze-fs-action" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>
+                {mazeShowPoints && <button type="button" className="maze-fs-action" onClick={() => setMazeShowHeatmap((current) => !current)}>{mazeShowHeatmap ? "Hide heatmap" : "Reveal heatmap"}</button>}
                 {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
                 <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
               </>
@@ -1582,7 +1596,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeFullscreen && <div className="maze-fs-score maze-attempts-list" aria-label="Attempts and score">{mazeAttemptList}</div>}
         <div
           ref={mazeViewportRef}
-          className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
+          className={`maze-board ${mazeHeatmapCells.length > 0 ? "maze-board-heatmap" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
           onMouseDown={startMazeDrag}
           onMouseMove={moveMazeDrag}
           onMouseUp={stopMazeDrag}
@@ -1607,6 +1621,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               return <line key={`${from}-${position}`} x1={x1} y1={y1} x2={x2} y2={y2} />;
             })}
           </svg>
+          {mazeHeatmapCells.length > 0 && <MazeHeatmap cells={mazeHeatmapCells} columns={size} rows={size} />}
           {Array.from({ length: size * size }, (_, position) => {
             const sourceIndex = gridIndexes[position];
             const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
@@ -1658,6 +1673,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         </button>
         {canRevealCombos && <button type="button" className="maze-submit" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>}
+        {ended && mazeShowPoints && <button type="button" className="maze-submit" onClick={() => setMazeShowHeatmap((current) => !current)}>{mazeShowHeatmap ? "Hide heatmap" : "Reveal heatmap"}</button>}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);

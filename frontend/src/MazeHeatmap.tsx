@@ -22,7 +22,7 @@ export function MazeHeatmap({ field, cells, columns, rows, opacity, renderPin }:
 }
 
 /** Colour bar for the heatmap, lowest points on the left. It lives outside the board. */
-export function MazeHeatmapLegend({ field }: { field: HeatmapField }) {
+export function MazeHeatmapLegend({ field }: { field: { min: number; max: number } }) {
   const edges = bandEdges(field.min, field.max, HEATMAP_PALETTE.length);
   const ticks = [0, 4, 8, 12, 16].map((index) => ({ index, label: Math.round(edges[index]) }));
   return <div className="maze-heatmap-legend" aria-label="Heatmap colour scale (points)">

@@ -752,6 +752,7 @@ div.fate-slot-body{cursor:default}
 .maze-pin-btn:disabled{opacity:.35;cursor:not-allowed}
 .maze-pin-dot{width:18px;height:18px;border-radius:50%;border:2px solid #fff8;cursor:pointer;padding:0}
 .maze-board.pin-tool .maze-card,.maze-board.pin-tool .maze-card:disabled{cursor:var(--pin-cursor,crosshair)}
+.maze-board.pin-tool .maze-terrain{cursor:var(--pin-cursor,crosshair)}
 .maze-pin{position:absolute;top:2px;right:2px;width:24px;height:24px;z-index:3;pointer-events:none;filter:drop-shadow(0 1px 3px #000c)}
 .maze-pin svg{width:100%;height:100%;display:block}
 .maze-fs-topright .maze-pin-toolbar{justify-content:flex-end;padding:6px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
@@ -910,3 +911,13 @@ div.fate-slot-body{cursor:default}
 .maze-fs-heatmap{width:240px;padding:6px 12px 8px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
 .maze-pin.maze-pin-top{right:auto;left:50%;transform:translateX(-50%)}
 .maze-heatmap-labels .maze-pin{z-index:2}
+
+/* Isometric 3D bar grid laid over the maze board */
+.maze-terrain-layer{position:absolute;inset:0;z-index:8;background:radial-gradient(ellipse at 50% 40%,#2a2f27,#12140f 80%);border-radius:4px}
+.maze-terrain{position:absolute;inset:0}
+.maze-terrain-canvas{display:block;width:100%;height:100%}
+.maze-terrain-tip{position:absolute;z-index:2;padding:3px 7px;border-radius:5px;background:#111e;color:#fff;font:600 12px "DM Mono",monospace;white-space:nowrap;pointer-events:none}
+.maze-terrain-canvas{cursor:grab;touch-action:none}
+.maze-terrain-canvas:active{cursor:grabbing}
+.maze-board.pin-tool .maze-terrain-canvas{cursor:var(--pin-cursor,crosshair)}
+.maze-terrain-hint{position:absolute;left:8px;bottom:6px;z-index:1;font:600 10px "DM Mono",monospace;color:#969d92;pointer-events:none}

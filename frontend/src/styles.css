@@ -752,6 +752,7 @@ div.fate-slot-body{cursor:default}
 .maze-pin-btn:disabled{opacity:.35;cursor:not-allowed}
 .maze-pin-dot{width:18px;height:18px;border-radius:50%;border:2px solid #fff8;cursor:pointer;padding:0}
 .maze-board.pin-tool .maze-card,.maze-board.pin-tool .maze-card:disabled{cursor:var(--pin-cursor,crosshair)}
+.maze-board.pin-tool .maze-terrain{cursor:var(--pin-cursor,crosshair)}
 .maze-pin{position:absolute;top:2px;right:2px;width:24px;height:24px;z-index:3;pointer-events:none;filter:drop-shadow(0 1px 3px #000c)}
 .maze-pin svg{width:100%;height:100%;display:block}
 .maze-fs-topright .maze-pin-toolbar{justify-content:flex-end;padding:6px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
@@ -888,3 +889,35 @@ div.fate-slot-body{cursor:default}
    is left out because it is moved around with transforms. */
 .cell,.full-result-card,.name-search-card{content-visibility:auto}
 .board-fullscreen-content .cell{content-visibility:visible}
+
+/* Smoothed heatmap laid over the maze board (above the cards, below nothing the player needs to click) */
+.maze-heatmap{position:absolute;inset:0;z-index:4;pointer-events:none}
+.maze-heatmap-canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto}
+.maze-heatmap-labels{position:absolute;inset:0;display:grid;gap:3px;container-type:size}
+.maze-heatmap-labels>span{position:relative;container-type:inline-size;min-width:0}
+.maze-heatmap-labels b{position:absolute;top:1px;right:1px;padding:0 3px;border-radius:3px;background:#111d;color:#fff;font:700 clamp(6px,17cqw,15px)/1.25 "DM Mono",monospace;text-shadow:0 1px 3px #000}
+.maze-board-heatmap .maze-card-tier,.maze-board-heatmap .maze-card-points{visibility:hidden}
+.maze-heatmap-controls{display:grid;gap:8px;padding:8px 2px 4px}
+.maze-heatmap-opacity{display:grid;gap:4px;font:600 10px "DM Mono",monospace;color:#969d92;text-transform:uppercase;letter-spacing:.06em}
+.maze-heatmap-opacity b{color:#d6f25d}
+.maze-heatmap-opacity input{width:100%;accent-color:#d6f25d;cursor:pointer}
+.maze-heatmap-legend{display:grid;gap:3px}
+.maze-heatmap-bar{display:flex;height:12px;border-radius:3px;overflow:hidden}
+.maze-heatmap-bar i{flex:1}
+.maze-heatmap-ticks{position:relative;height:14px;font:600 10px "DM Mono",monospace;color:#e9e8e5}
+.maze-heatmap-ticks span{position:absolute;top:0;transform:translateX(-50%)}
+.maze-heatmap-ticks span:first-child{transform:none}
+.maze-heatmap-ticks span:last-child{transform:translateX(-100%)}
+.maze-fs-heatmap{width:240px;padding:6px 12px 8px;border-radius:8px;background:#111c;backdrop-filter:blur(3px)}
+.maze-pin.maze-pin-top{right:auto;left:50%;transform:translateX(-50%)}
+.maze-heatmap-labels .maze-pin{z-index:2}
+
+/* Isometric 3D bar grid laid over the maze board */
+.maze-terrain-layer{position:absolute;inset:0;z-index:8;background:radial-gradient(ellipse at 50% 40%,#2a2f27,#12140f 80%);border-radius:4px}
+.maze-terrain{position:absolute;inset:0}
+.maze-terrain-canvas{display:block;width:100%;height:100%}
+.maze-terrain-tip{position:absolute;z-index:2;padding:3px 7px;border-radius:5px;background:#111e;color:#fff;font:600 12px "DM Mono",monospace;white-space:nowrap;pointer-events:none}
+.maze-terrain-canvas{cursor:grab;touch-action:none}
+.maze-terrain-canvas:active{cursor:grabbing}
+.maze-board.pin-tool .maze-terrain-canvas{cursor:var(--pin-cursor,crosshair)}
+.maze-terrain-hint{position:absolute;left:8px;bottom:6px;z-index:1;font:600 10px "DM Mono",monospace;color:#969d92;pointer-events:none}

@@ -14,9 +14,13 @@ import { Market } from "./Market";
 import { Versus } from "./Versus";
 import { Fate } from "./Fate";
 const Dice = lazy(() => import("./Dice").then((module) => ({ default: module.Dice })));
+const MazeTerrain = lazy(() => import("./MazeTerrain").then((module) => ({ default: module.MazeTerrain })));
 const BoosterSimulator = lazy(() => import("./BoosterSimulator").then((module) => ({ default: module.BoosterSimulator })));
 import { useSpaceKey } from "./useSpaceKey";
-import { assetUrl as sharedAssetUrl, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
+import { MazeHeatmap, MazeHeatmapLegend } from "./MazeHeatmap";
+import { terrainRange } from "./terrainMath";
+import { smoothField } from "./heatmapMath";
+import { assetUrl as sharedAssetUrl, gridImageSource, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
 export const assetUrl = sharedAssetUrl;
@@ -1106,6 +1110,10 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   const [pinsVisible, setPinsVisible] = useState(true);
   const pinToolRef = useRef<PinTool | null>(null);
   pinToolRef.current = pinTool;
+  const [mazeHeatmapOpacity, setMazeHeatmapOpacity] = useState(1);
+  const [mazeShowHeatmap, setMazeShowHeatmap] = useState(false); // smoothed heatmap of the points, only offered while points are shown
+  const [mazeTerrainOpacity, setMazeTerrainOpacity] = useState(1);
+  const [mazeShow3d, setMazeShow3d] = useState(false); // isometric 3D bar grid of the points, only offered while points are shown
   const [mazeShowPoints, setMazeShowPoints] = useState(false); // finished game: show every visible card's tier (top left) and points (top right)
   const [mazeShowCombos, setMazeShowCombos] = useState(false); // finished game, Adjacent combo mode: highlight the adjacent combos on the board
   const [mazeFullscreen, setMazeFullscreen] = useState(false);
@@ -1215,6 +1223,67 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return Math.max(1, 40 - tier);
   }
 
+  // Points of every card on the maze board, row by row; the start tile and empty slots have none and are filled in by smoothing.
+  const mazeHeatmapCells = useMemo(
+    () => {
+      if (!mazeShowPoints || !mazeShowHeatmap || !ended || !board) return [];
+      const names = board.grid.flat();
+      return Array.from({ length: size * size }, (_, position) => (position === center || !(gridIndexes[position] >= 0 && names[gridIndexes[position]]) ? null : mazeCardScore(position)));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mazeShowPoints, mazeShowHeatmap, ended, size, center, gridIndexes, board],
+  );
+
+  // With points revealed the pin moves to the top middle of the card so it does not cover the points in the top right.
+  const mazePinMark = (position: number, topMiddle: boolean) => <span className={`maze-pin ${topMiddle ? "maze-pin-top" : ""}`}><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>;
+  // The heatmap and the 3D bars both cover the board, so showing one hides the other.
+  const toggleMazeHeatmap = () => { setMazeShowHeatmap((current) => !current); setMazeShow3d(false); };
+  const toggleMaze3d = () => { setMazeShow3d((current) => !current); setMazeShowHeatmap(false); };
+
+  // Same points for the 3D bar grid (and the names for its hover tooltip)
+  const mazeTerrainData = useMemo(
+    () => {
+      if (!mazeShowPoints || !mazeShow3d || !ended || !board) return null;
+      const names = board.grid.flat();
+      const labels = Array.from({ length: size * size }, (_, position) => (gridIndexes[position] >= 0 ? names[gridIndexes[position]] || "" : ""));
+      const cells = Array.from({ length: size * size }, (_, position) => (position === center || !labels[position] ? null : mazeCardScore(position)));
+      // Pictures for the tops of the bars: the server's small square copies, which also allow WebGL to read them
+      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; const { thumb, original } = gridImageSource(source, 256); return thumb || original || ""; });
+      return { cells, labels, tops, range: terrainRange(cells) };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mazeShowPoints, mazeShow3d, ended, size, center, gridIndexes, board, images],
+  );
+  const mazeHeatmapField = useMemo(() => (mazeHeatmapCells.length > 0 ? smoothField(mazeHeatmapCells, size, size) : null), [mazeHeatmapCells, size]);
+  // Opacity slider and colour bar, shown under the heatmap button (side panel and fullscreen toolbar)
+  const mazeHeatmapControls = mazeHeatmapField && <div className="maze-heatmap-controls">
+    <label className="maze-heatmap-opacity">
+      <span>Opacity <b>{Math.round(mazeHeatmapOpacity * 100)}%</b></span>
+      <input type="range" min={10} max={100} step={5} value={Math.round(mazeHeatmapOpacity * 100)} onChange={(event) => setMazeHeatmapOpacity(Number(event.target.value) / 100)} aria-label="Heatmap opacity" />
+    </label>
+    <MazeHeatmapLegend field={mazeHeatmapField} />
+  </div>;
+  // Colour bar for the 3D view when no heatmap is open to show it
+  const mazeTerrainLegend = mazeTerrainData && <div className="maze-heatmap-controls">
+    <label className="maze-heatmap-opacity">
+      <span>Image opacity <b>{Math.round(mazeTerrainOpacity * 100)}%</b></span>
+      <input type="range" min={10} max={100} step={5} value={Math.round(mazeTerrainOpacity * 100)} onChange={(event) => setMazeTerrainOpacity(Number(event.target.value) / 100)} aria-label="3D bar image opacity" />
+    </label>
+    <MazeHeatmapLegend field={mazeTerrainData.range} />
+  </div>;
+  // Paths and pins shown on the 3D bars (memoised so the scene is not rebuilt when unrelated state changes)
+  const terrainPaths = useMemo(
+    () => (mazeShow3d ? attempts.map((attempt, index) => ({ positions: [center, ...attempt.positions], colour: attemptColor(index) })) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mazeShow3d, attempts, center],
+  );
+  const terrainPins = useMemo(
+    () => (mazeShow3d && pinsVisible ? Array.from(pins, ([position, colourIndex]) => ({ position, colour: pinColours[colourIndex % pinColours.length] })) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mazeShow3d, pinsVisible, pins],
+  );
+  const mazeViewControls = mazeHeatmapControls || mazeTerrainLegend;
+
   function mazeCardTier(position: number) {
     const sourceIndex = gridIndexes[position];
     if (!board || sourceIndex === undefined || sourceIndex < 0) return null;
@@ -1272,7 +1341,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
     return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("mousedown", onDown); };
   }, [pinTool]);
 
-  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); setMazeShowPoints(false); } }, [ended]);
+  useEffect(() => { if (!ended) { setMazeRevealAll(false); setMazeShowCombos(false); setMazeShowPoints(false); setMazeShowHeatmap(false); setMazeShow3d(false); } }, [ended]);
 
   function refreshSeed() {
     setSeed(String(Math.floor(100000 + Math.random() * 900000)));
@@ -1566,12 +1635,15 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               ? <>
                 {canRevealCombos && <button type="button" className="maze-fs-action" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
                 <button type="button" className="maze-fs-action" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>
+                {mazeShowPoints && <button type="button" className="maze-fs-action" onClick={toggleMazeHeatmap}>{mazeShowHeatmap ? "Hide heatmap" : "Reveal heatmap"}</button>}
+                {mazeShowPoints && <button type="button" className="maze-fs-action" onClick={toggleMaze3d}>{mazeShow3d ? "Hide 3D bars" : "Reveal 3D bars"}</button>}
                 {fog && <button type="button" className="maze-fs-action" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
                 <button type="button" className="maze-fs-action" onClick={newMazeGame}>New game ↻</button>
               </>
               : <button type="button" className="maze-fs-action primary maze-fullscreen-submit" disabled={!mazeCanSubmit} onClick={submitMazeAttempt} aria-label="Submit attempt" title="Submit attempt">✓</button>}
             <button type="button" className="maze-fs-action maze-fs-close" onClick={() => { setMazeFullscreen(false); setMazePan({ x: 0, y: 0 }); setMazeDragging(false); }} aria-label="Close fullscreen maze board" title="Exit fullscreen">×</button>
           </div>
+          {mazeViewControls && <div className="maze-fs-heatmap">{mazeViewControls}</div>}
           <div className="maze-fs-stats" aria-label="Selections and attempt">
             <span>Picks <b>{mazeSelectionCount()}/{gameConfig.mazeRun.movesPerAttempt}</b></span>
             <span>Attempt <b>{attemptNumber}/{gameConfig.mazeRun.attemptsPerSeed}</b></span>
@@ -1582,7 +1654,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeFullscreen && <div className="maze-fs-score maze-attempts-list" aria-label="Attempts and score">{mazeAttemptList}</div>}
         <div
           ref={mazeViewportRef}
-          className={`maze-board ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
+          className={`maze-board ${mazeHeatmapField ? "maze-board-heatmap" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
           onMouseDown={startMazeDrag}
           onMouseMove={moveMazeDrag}
           onMouseUp={stopMazeDrag}
@@ -1607,6 +1679,8 @@ function MazeRun({ onBack }: { onBack: () => void }) {
               return <line key={`${from}-${position}`} x1={x1} y1={y1} x2={x2} y2={y2} />;
             })}
           </svg>
+          {mazeHeatmapField && <MazeHeatmap field={mazeHeatmapField} cells={mazeHeatmapCells} columns={size} rows={size} opacity={mazeHeatmapOpacity} renderPin={(position) => (pinsVisible && pins.has(position) ? mazePinMark(position, true) : null)} />}
+          {mazeTerrainData && <div className="maze-terrain-layer" onMouseDown={(event) => event.stopPropagation()}><Suspense fallback={null}><MazeTerrain cells={mazeTerrainData.cells} names={mazeTerrainData.labels} images={mazeTerrainData.tops} columns={size} rows={size} start={center} paths={terrainPaths} pins={terrainPins} imageOpacity={mazeTerrainOpacity} onBarClick={pinTool ? applyPin : undefined} /></Suspense></div>}
           {Array.from({ length: size * size }, (_, position) => {
             const sourceIndex = gridIndexes[position];
             const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
@@ -1643,7 +1717,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
                   <span className="maze-card-points">{mazeCardScore(position)}</span>
                 </>;
               })()}
-              {pinsVisible && !hidden && pins.has(position) && <span className="maze-pin"><PinGlyph kind="pin" colour={pinColours[(pins.get(position) ?? 0) % pinColours.length]} stroke="#111" /></span>}
+              {pinsVisible && !hidden && pins.has(position) && mazePinMark(position, mazeShowPoints && ended)}
             </button>;
           })}
         </div>
@@ -1658,6 +1732,9 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         </button>
         {canRevealCombos && <button type="button" className="maze-submit" onClick={() => setMazeShowCombos((current) => !current)}>{mazeShowCombos ? "Hide combos" : "Reveal combos"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => setMazeShowPoints((current) => !current)}>{mazeShowPoints ? "Hide points" : "Reveal points"}</button>}
+        {ended && mazeShowPoints && <button type="button" className="maze-submit" onClick={toggleMazeHeatmap}>{mazeShowHeatmap ? "Hide heatmap" : "Reveal heatmap"}</button>}
+        {ended && mazeShowPoints && <button type="button" className="maze-submit" onClick={toggleMaze3d}>{mazeShow3d ? "Hide 3D bars" : "Reveal 3D bars"}</button>}
+        {mazeViewControls}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
         {ended && <button type="button" className="maze-submit" onClick={() => {
           setEnded(false);

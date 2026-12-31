@@ -20,7 +20,7 @@ import { useSpaceKey } from "./useSpaceKey";
 import { MazeHeatmap, MazeHeatmapLegend } from "./MazeHeatmap";
 import { terrainRange } from "./terrainMath";
 import { smoothField } from "./heatmapMath";
-import { assetUrl as sharedAssetUrl, gridImageSource, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
+import { assetUrl as sharedAssetUrl, GRID_THUMB_SIZE, gridImageSource, preloadThumb, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
 export const assetUrl = sharedAssetUrl;
@@ -1248,8 +1248,9 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       const labels = Array.from({ length: size * size }, (_, position) => (gridIndexes[position] >= 0 ? names[gridIndexes[position]] || "" : ""));
       const cells = Array.from({ length: size * size }, (_, position) => (position === center || !labels[position] ? null : mazeCardScore(position)));
       // Pictures for the tops of the bars: the server's small square copies, which also allow WebGL to read them
-      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; const { thumb, original } = gridImageSource(source, 256); return thumb || original || ""; });
-      return { cells, labels, tops, range: terrainRange(cells) };
+      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; return gridImageSource(source, GRID_THUMB_SIZE, undefined, true, true).thumb || ""; });
+      const originals = labels.map((label) => { const found = images[label]; return found ? assetUrl(found.thumbnail_url || found.image_url) ?? "" : ""; });
+      return { cells, labels, tops, originals, range: terrainRange(cells) };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mazeShowPoints, mazeShow3d, ended, size, center, gridIndexes, board, images],
@@ -1387,6 +1388,19 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   }
 
   // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
+  // Load the small card pictures in the background. In the fog the hidden cards have no picture on screen yet, so revealing
+  // would load them on the spot; the 3D bars reuse these very same pictures, so they are ready when "Reveal 3D bars" is pressed.
+  useEffect(() => {
+    if (!board) return;
+    const names = board.grid.flat();
+    for (let position = 0; position < size * size; position += 1) {
+      const sourceIndex = gridIndexes[position];
+      const found = sourceIndex >= 0 && position !== center ? images[names[sourceIndex]] : undefined;
+      if (!found) continue;
+      preloadThumb(found.thumbnail_url || found.image_url, true, true);
+    }
+  }, [fog, board, gridIndexes, images, size, center]);
+
   function fogVisible(position: number) {
     if (!fog || position === center) return true;
     if (ended && mazeRevealAll) return true;
@@ -1504,6 +1518,16 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   const cells = board ? board.grid.flat() : [];
 
+  /** Same seed, same board: clear the attempts and start over. */
+  function tryAgainMaze() {
+    setEnded(false);
+    setAttempts([]);
+    setAttemptNumber(1);
+    setPath([center]);
+    setRevealed(new Set());
+    setUsedPositions(new Set());
+  }
+
   function newMazeGame() {
     refreshSeed();
     setEnded(false);
@@ -1620,13 +1644,18 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       <div className={`maze-board-shell ${mazeFullscreen ? "maze-fullscreen" : ""}`}>
         <div className="maze-seed-bar">
           <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
-          <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
-          {!mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>}
+          {!mazeFullscreen && <>
+            <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
+            <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
+          </>}
           {mazeFullscreen && <>
             <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
-            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
+            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⛶</button>
+            <span className="maze-seed-break" />
+            {ended && <button type="button" onClick={tryAgainMaze} aria-label="Try again, same seed" title="Try again, same seed">↻</button>}
+            <button type="button" className="maze-seed-new" onClick={refreshSeed} aria-label="Generate new maze seed" title="New seed">NEW</button>
           </>}
         </div>
         {mazeFullscreen && <div className="maze-fs-topright">
@@ -1654,7 +1683,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeFullscreen && <div className="maze-fs-score maze-attempts-list" aria-label="Attempts and score">{mazeAttemptList}</div>}
         <div
           ref={mazeViewportRef}
-          className={`maze-board ${mazeHeatmapField ? "maze-board-heatmap" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
+          className={`maze-board ${mazeHeatmapField ? "maze-board-heatmap" : ""} ${mazeTerrainData || (mazeHeatmapField && mazeHeatmapOpacity >= 0.99) ? "maze-board-covered" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
           onMouseDown={startMazeDrag}
           onMouseMove={moveMazeDrag}
           onMouseUp={stopMazeDrag}
@@ -1680,7 +1709,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             })}
           </svg>
           {mazeHeatmapField && <MazeHeatmap field={mazeHeatmapField} cells={mazeHeatmapCells} columns={size} rows={size} opacity={mazeHeatmapOpacity} renderPin={(position) => (pinsVisible && pins.has(position) ? mazePinMark(position, true) : null)} />}
-          {mazeTerrainData && <div className="maze-terrain-layer" onMouseDown={(event) => event.stopPropagation()}><Suspense fallback={null}><MazeTerrain cells={mazeTerrainData.cells} names={mazeTerrainData.labels} images={mazeTerrainData.tops} columns={size} rows={size} start={center} paths={terrainPaths} pins={terrainPins} imageOpacity={mazeTerrainOpacity} onBarClick={pinTool ? applyPin : undefined} /></Suspense></div>}
+          {mazeTerrainData && <div className="maze-terrain-layer" onMouseDown={(event) => event.stopPropagation()}><Suspense fallback={null}><MazeTerrain cells={mazeTerrainData.cells} names={mazeTerrainData.labels} images={mazeTerrainData.tops} originals={mazeTerrainData.originals} columns={size} rows={size} start={center} paths={terrainPaths} pins={terrainPins} imageOpacity={mazeTerrainOpacity} onBarClick={pinTool ? applyPin : undefined} /></Suspense></div>}
           {Array.from({ length: size * size }, (_, position) => {
             const sourceIndex = gridIndexes[position];
             const name = sourceIndex >= 0 ? cells[sourceIndex] : "";
@@ -1708,7 +1737,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             >
               {hidden ? null : position === center
                 ? <span className="maze-start">START</span>
-                : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
+                : source ? <ThumbImage url={images[name]?.thumbnail_url || images[name]?.image_url} alt="" className="maze-card-image" cors animated /> : <div className="maze-card-image" />}
               {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
               {mazeShowPoints && ended && !hidden && position !== center && name && (() => {
                 const tier = mazeCardTier(position);
@@ -1736,14 +1765,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {ended && mazeShowPoints && <button type="button" className="maze-submit" onClick={toggleMaze3d}>{mazeShow3d ? "Hide 3D bars" : "Reveal 3D bars"}</button>}
         {mazeViewControls}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
-        {ended && <button type="button" className="maze-submit" onClick={() => {
-          setEnded(false);
-          setAttempts([]);
-          setAttemptNumber(1);
-          setPath([center]);
-          setRevealed(new Set());
-          setUsedPositions(new Set());
-        }}>Try again ↻</button>}
+        {ended && <button type="button" className="maze-submit" onClick={tryAgainMaze}>Try again ↻</button>}
         {ended && <button type="button" className="maze-submit" onClick={newMazeGame}>New game, new seed ↻ <kbd className="key-hint">Space</kbd></button>}
       </aside>
     </div>

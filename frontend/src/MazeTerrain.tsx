@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { getRetainedImage } from "./imageStore";
 import { terrainBarTop, terrainColour, terrainRange } from "./terrainMath";
 
 export type TerrainPath = { positions: number[]; colour: string };
@@ -37,8 +38,8 @@ function pinTexture(colour: string): THREE.CanvasTexture {
  * and pins stand on them. `cells` holds each card's points row by row (null = no card).
  * It is drawn once and again when hovering or resizing, so it costs nothing while idle.
  */
-export function MazeTerrain({ cells, names, images, columns, rows, start, paths, pins, imageOpacity, onBarClick }: {
-  cells: readonly (number | null)[]; names: readonly string[]; images: readonly string[]; columns: number; rows: number; start: number;
+export function MazeTerrain({ cells, names, images, originals, columns, rows, start, paths, pins, imageOpacity, onBarClick }: {
+  cells: readonly (number | null)[]; names: readonly string[]; images: readonly string[]; originals?: readonly string[]; columns: number; rows: number; start: number;
   paths: readonly TerrainPath[]; pins: readonly TerrainPin[]; imageOpacity: number; onBarClick?: (position: number) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -80,6 +81,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
     let disposed = false;
+    const retryTimers: number[] = [];
     let frame = 0;
     const draw = () => { frame = 0; renderer.render(scene, camera); };
     const redraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
@@ -100,7 +102,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
       bars.push(bar);
       if (!isStart && images[index]) {
         // The picture is a separate sheet on top of the bar, so fading it shows the points colour underneath.
-        loader.load(images[index], (texture) => {
+        const show = (texture: THREE.Texture) => {
           if (disposed) { texture.dispose(); return; }
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.anisotropy = 4;
@@ -112,7 +114,22 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
           bar.picture = sheet;
           group.add(sheet);
           redraw();
-        }, undefined, () => undefined); // no picture: the top keeps the points colour
+        };
+        // The board's cards already loaded this very picture, so use that element and nothing is downloaded or decoded again.
+        const held = getRetainedImage(images[index]);
+        let attempts = 0;
+        const download = () => loader.load(images[index], show, undefined, () => {
+          // A failed download is tried again a couple of times before the top is left with its points colour.
+          if (disposed) return;
+          if (attempts < 2) { attempts += 1; retryTimers.push(window.setTimeout(download, 800 * attempts)); return; }
+          // The server could not make a small copy. The original works as a texture only if its host allows it (CORS).
+          const original = originals?.[index];
+          if (original && original !== images[index]) loader.load(original, show, undefined, () => console.warn("3D bars: no picture for", names[index], original));
+          else console.warn("3D bars: no picture for", names[index], images[index]);
+        });
+        if (held) {
+          try { const texture = new THREE.Texture(held); texture.needsUpdate = true; show(texture); } catch { download(); }
+        } else download();
       }
     }
     const base = new THREE.Mesh(new THREE.BoxGeometry(columns + 0.3, 0.2, rows + 0.3), new THREE.MeshLambertMaterial({ color: "#1d201c" }));
@@ -212,6 +229,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
 
     return () => {
       disposed = true;
+      retryTimers.forEach((timer) => window.clearTimeout(timer));
       setApi(null);
       cancelAnimationFrame(frame);
       cancelAnimationFrame(rising);
@@ -228,7 +246,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
     };
     // The picture urls are part of the key so the tops are reloaded if they change; paths and pins update separately below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cells, names, images.join("|"), columns, rows, start]);
+  }, [cells, names, images.join("|"), originals?.join("|"), columns, rows, start]);
 
   useEffect(() => {
     if (!api) return;

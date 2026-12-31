@@ -3,6 +3,7 @@ import asyncio
 import base64
 import binascii
 import hashlib
+from urllib.parse import urlsplit
 import io
 import json
 import re
@@ -62,6 +63,28 @@ THUMB_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36",
     "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
 }
+
+
+async def download_image(client: httpx.AsyncClient, url: str) -> bytes:
+    """Fetch an image for thumbnailing.
+
+    Some hosts refuse a request without a Referer (hotlink protection), so a refusal is retried once as if coming from
+    the image's own site. A huge file (typically an animated GIF) is not rejected: only its start is kept, which holds the
+    first frame, and that is all the thumbnail needs."""
+    parts = urlsplit(url)
+    attempts: list[dict[str, str]] = [{}, {"Referer": f"{parts.scheme}://{parts.netloc}/"}]
+    for index, extra in enumerate(attempts):
+        async with client.stream("GET", url, headers=extra) as upstream:
+            if upstream.status_code in (401, 403, 429) and index + 1 < len(attempts):
+                continue
+            upstream.raise_for_status()
+            received = bytearray()
+            async for chunk in upstream.aiter_bytes():
+                received.extend(chunk)
+                if len(received) > MAX_THUMB_SOURCE_BYTES:
+                    break
+            return bytes(received)
+    raise ValueError("image could not be downloaded")
 
 
 def make_thumbnail(data: bytes, size: int, centering: tuple[float, float] = (0.5, 0.5)) -> bytes:
@@ -383,15 +406,13 @@ def create_app(
             async with thumb_slots:
                 if not path.exists():
                     try:
-                        async with httpx.AsyncClient(follow_redirects=True, timeout=15, headers=THUMB_HEADERS) as client:
-                            upstream = await client.get(url)
-                            upstream.raise_for_status()
-                            source = upstream.content
-                        if not source or len(source) > MAX_THUMB_SOURCE_BYTES:
-                            raise ValueError("empty or oversized image")
+                        async with httpx.AsyncClient(follow_redirects=True, timeout=30, headers=THUMB_HEADERS) as client:
+                            source = await download_image(client, url)
+                        if not source:
+                            raise ValueError("empty image")
                         data = await asyncio.to_thread(make_thumbnail, source, size, (fx, fy))
-                    except (httpx.HTTPError, ValueError, OSError):
-                        logger.warning("thumb_failed url=%s", url[:120])
+                    except (httpx.HTTPError, ValueError, OSError, Image.DecompressionBombError) as error:
+                        logger.warning("thumb_failed url=%s reason=%s: %s", url[:120], type(error).__name__, str(error)[:120])
                         raise HTTPException(status_code=502, detail="Could not create a thumbnail")
                     temporary = path.with_suffix(".tmp")
                     temporary.write_bytes(data)

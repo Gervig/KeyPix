@@ -38,8 +38,8 @@ function pinTexture(colour: string): THREE.CanvasTexture {
  * and pins stand on them. `cells` holds each card's points row by row (null = no card).
  * It is drawn once and again when hovering or resizing, so it costs nothing while idle.
  */
-export function MazeTerrain({ cells, names, images, columns, rows, start, paths, pins, imageOpacity, onBarClick }: {
-  cells: readonly (number | null)[]; names: readonly string[]; images: readonly string[]; columns: number; rows: number; start: number;
+export function MazeTerrain({ cells, names, images, originals, columns, rows, start, paths, pins, imageOpacity, onBarClick }: {
+  cells: readonly (number | null)[]; names: readonly string[]; images: readonly string[]; originals?: readonly string[]; columns: number; rows: number; start: number;
   paths: readonly TerrainPath[]; pins: readonly TerrainPin[]; imageOpacity: number; onBarClick?: (position: number) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -120,7 +120,12 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
         let attempts = 0;
         const download = () => loader.load(images[index], show, undefined, () => {
           // A failed download is tried again a couple of times before the top is left with its points colour.
-          if (!disposed && attempts < 3) { attempts += 1; retryTimers.push(window.setTimeout(download, 800 * attempts)); }
+          if (disposed) return;
+          if (attempts < 2) { attempts += 1; retryTimers.push(window.setTimeout(download, 800 * attempts)); return; }
+          // The server could not make a small copy. The original works as a texture only if its host allows it (CORS).
+          const original = originals?.[index];
+          if (original && original !== images[index]) loader.load(original, show, undefined, () => console.warn("3D bars: no picture for", names[index], original));
+          else console.warn("3D bars: no picture for", names[index], images[index]);
         });
         if (held) {
           try { const texture = new THREE.Texture(held); texture.needsUpdate = true; show(texture); } catch { download(); }
@@ -241,7 +246,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
     };
     // The picture urls are part of the key so the tops are reloaded if they change; paths and pins update separately below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cells, names, images.join("|"), columns, rows, start]);
+  }, [cells, names, images.join("|"), originals?.join("|"), columns, rows, start]);
 
   useEffect(() => {
     if (!api) return;

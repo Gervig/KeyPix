@@ -33,6 +33,25 @@ export function gridImageSource(url?: string | null, size = GRID_THUMB_SIZE, foc
   return { thumb: `${API}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=${size}${fx}${cors ? "&cors=1" : ""}`, original };
 }
 
+/**
+ * Download and decode a card picture ahead of time and hand it to the image store, so the card shows it the moment it is
+ * drawn (used for cards hidden in the fog). It asks for exactly what `ThumbImage` will ask for, so it is the same cache entry.
+ */
+export function preloadThumb(url?: string | null, cors = false): void {
+  const { thumb, original } = gridImageSource(url, GRID_THUMB_SIZE, undefined, cors);
+  const load = (source: string, crossOrigin: boolean, fallback?: string) => {
+    if (isImageRetained(source)) return;
+    const image = new Image();
+    if (crossOrigin) image.crossOrigin = "anonymous";
+    image.decoding = "async";
+    image.onload = () => { retainImage(source, image); image.decode?.().catch(() => undefined); };
+    image.onerror = () => { if (fallback) load(fallback, false); };
+    image.src = source;
+  };
+  if (thumb) load(thumb, cors, original);
+  else if (original) load(original, false);
+}
+
 export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", style, originalStyle, focus, size, draggable, cors }: {
   url?: string | null;
   className: string;

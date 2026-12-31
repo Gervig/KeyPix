@@ -39,11 +39,20 @@ def wide_jpeg() -> bytes:
 def client(tmp_path, monkeypatch):
     calls = []
 
-    class FakeResponse:
-        content = wide_jpeg()
+    class FakeStream:
+        status_code = 200
 
         def raise_for_status(self):
             return None
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def aiter_bytes(self):
+            yield wide_jpeg()
 
     class FakeClient:
         def __init__(self, *args, **kwargs):
@@ -55,9 +64,9 @@ def client(tmp_path, monkeypatch):
         async def __aexit__(self, *exc):
             return False
 
-        async def get(self, url):
+        def stream(self, method, url, headers=None):
             calls.append(url)
-            return FakeResponse()
+            return FakeStream()
 
     monkeypatch.setattr(app_main.httpx, "AsyncClient", FakeClient)
     settings = Settings(
@@ -115,3 +124,52 @@ def test_thumbnail_focus_picks_which_part_is_kept(client, tmp_path):
     right = Image.open(io.BytesIO(client.get("/api/v1/images/thumb", params={"url": "/uploads/wide.png", "size": 50, "fx": 1}).content))
     assert left.getpixel((25, 25))[0] > 200  # red
     assert right.getpixel((25, 25))[2] > 200  # blue
+
+
+def animated(format_name: str) -> bytes:
+    frames = [Image.new("RGB", (300, 200), colour) for colour in ("red", "blue", "green")]
+    buffer = io.BytesIO()
+    frames[0].save(buffer, format=format_name, save_all=True, append_images=frames[1:], duration=100, loop=0)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("format_name", ["GIF", "WEBP"])
+def test_animated_images_become_a_still_thumbnail(format_name):
+    data = app_main.make_thumbnail(animated(format_name), 100)
+    with Image.open(io.BytesIO(data)) as thumb:
+        assert thumb.size == (100, 100)
+
+
+def test_start_of_a_cut_off_gif_still_gives_a_thumbnail():
+    data = animated("GIF")
+    assert app_main.make_thumbnail(data[: len(data) * 3 // 4], 100)
+
+
+@pytest.mark.asyncio
+async def test_download_retries_with_a_referer_when_refused():
+    seen = []
+
+    class Stream:
+        def __init__(self, status):
+            self.status_code = status
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise ValueError("refused")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def aiter_bytes(self):
+            yield b"image-bytes"
+
+    class Client:
+        def stream(self, method, url, headers=None):
+            seen.append(headers)
+            return Stream(403 if not headers else 200)
+
+    assert await app_main.download_image(Client(), "https://cdn.example.com/a/b.gif") == b"image-bytes"
+    assert seen == [{}, {"Referer": "https://cdn.example.com/"}]

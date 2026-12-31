@@ -24,21 +24,22 @@ export const GRID_THUMB_SIZE = 384;
  *
  * `cors` asks for a copy that is fetched in CORS mode (it has its own browser cache entry), so the loaded element can also
  * be used as a WebGL texture. The extra query parameter is ignored by the server.
+ * `animated` keeps GIFs and animated WebPs moving as a small animated WebP (otherwise they become a still).
  */
-export function gridImageSource(url?: string | null, size = GRID_THUMB_SIZE, focus?: { x: number; y: number }, cors = false): { thumb?: string; original?: string } {
+export function gridImageSource(url?: string | null, size = GRID_THUMB_SIZE, focus?: { x: number; y: number }, cors = false, animated = false): { thumb?: string; original?: string } {
   if (!url) return {};
   const original = assetUrl(url);
   if (!/^https?:\/\//i.test(url) && !url.startsWith("/uploads/")) return { original };
   const fx = focus ? `&fx=${Math.min(1, Math.max(0, focus.x)).toFixed(3)}&fy=${Math.min(1, Math.max(0, focus.y)).toFixed(3)}` : "";
-  return { thumb: `${API}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=${size}${fx}${cors ? "&cors=1" : ""}`, original };
+  return { thumb: `${API}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=${size}${fx}${cors ? "&cors=1" : ""}${animated ? "&anim=1" : ""}`, original };
 }
 
 /**
  * Download and decode a card picture ahead of time and hand it to the image store, so the card shows it the moment it is
  * drawn (used for cards hidden in the fog). It asks for exactly what `ThumbImage` will ask for, so it is the same cache entry.
  */
-export function preloadThumb(url?: string | null, cors = false): void {
-  const { thumb, original } = gridImageSource(url, GRID_THUMB_SIZE, undefined, cors);
+export function preloadThumb(url?: string | null, cors = false, animated = false): void {
+  const { thumb, original } = gridImageSource(url, GRID_THUMB_SIZE, undefined, cors, animated);
   const load = (source: string, crossOrigin: boolean, fallback?: string) => {
     if (isImageRetained(source)) return;
     const image = new Image();
@@ -52,7 +53,7 @@ export function preloadThumb(url?: string | null, cors = false): void {
   else if (original) load(original, false);
 }
 
-export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", style, originalStyle, focus, size, draggable, cors }: {
+export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", style, originalStyle, focus, size, draggable, cors, animated }: {
   url?: string | null;
   className: string;
   alt?: string;
@@ -65,9 +66,11 @@ export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", s
   draggable?: boolean;
   /** Load the small copy so it can be read by WebGL (3D view) */
   cors?: boolean;
+  /** Keep animated pictures moving (small animated copy) */
+  animated?: boolean;
 }) {
   const fx = focus?.x, fy = focus?.y;
-  const { thumb, original } = useMemo(() => gridImageSource(url, size, fx === undefined || fy === undefined ? undefined : { x: fx, y: fy }, cors), [url, size, fx, fy, cors]);
+  const { thumb, original } = useMemo(() => gridImageSource(url, size, fx === undefined || fy === undefined ? undefined : { x: fx, y: fy }, cors, animated), [url, size, fx, fy, cors, animated]);
   const [useOriginal, setUseOriginal] = useState(false);
   useEffect(() => setUseOriginal(false), [thumb, original]);
   const showThumb = Boolean(thumb) && !useOriginal;

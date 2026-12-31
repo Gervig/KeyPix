@@ -173,3 +173,50 @@ async def test_download_retries_with_a_referer_when_refused():
 
     assert await app_main.download_image(Client(), "https://cdn.example.com/a/b.gif") == b"image-bytes"
     assert seen == [{}, {"Referer": "https://cdn.example.com/"}]
+
+
+def test_transparent_pixels_are_flattened_onto_the_card_colour():
+    buffer = io.BytesIO()
+    Image.new("RGBA", (40, 40), (0, 0, 0, 0)).save(buffer, format="PNG")
+    with Image.open(io.BytesIO(app_main.make_thumbnail(buffer.getvalue(), 32))) as thumb:
+        red, green, blue = thumb.getpixel((16, 16))
+    assert abs(red - 32) < 6 and abs(green - 35) < 6 and abs(blue - 31) < 6
+
+
+def drawn_frames(format_name: str) -> bytes:
+    from PIL import ImageDraw
+
+    frames = []
+    for index, colour in enumerate(("red", "blue", "green")):
+        frame = Image.new("RGBA", (300, 200), (0, 0, 0, 0))
+        ImageDraw.Draw(frame).ellipse((20 + index * 40, 20, 120 + index * 40, 120), fill=colour)
+        frames.append(frame)
+    buffer = io.BytesIO()
+    options = {"disposal": 2} if format_name == "GIF" else {}
+    frames[0].save(buffer, format=format_name, save_all=True, append_images=frames[1:], duration=100, loop=0, **options)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("format_name", ["GIF", "WEBP"])
+def test_animated_thumbnail_stays_animated_and_transparent(format_name):
+    data, media_type = app_main.build_thumbnail(drawn_frames(format_name), 128, animated=True)
+    assert media_type == "image/webp"
+    with Image.open(io.BytesIO(data)) as thumb:
+        assert thumb.is_animated and thumb.n_frames == 3 and thumb.size == (128, 128)
+        assert thumb.convert("RGBA").getpixel((2, 2))[3] == 0
+
+
+def test_animation_is_a_still_unless_asked_for():
+    data, media_type = app_main.build_thumbnail(drawn_frames("GIF"), 128)
+    with Image.open(io.BytesIO(data)) as thumb:
+        assert not getattr(thumb, "is_animated", False)
+
+
+def test_transparent_picture_keeps_its_transparency_and_plain_picture_is_a_jpeg():
+    buffer = io.BytesIO()
+    Image.new("RGBA", (50, 50), (0, 0, 0, 0)).save(buffer, format="PNG")
+    data, media_type = app_main.build_thumbnail(buffer.getvalue(), 32)
+    assert media_type == "image/webp"
+    with Image.open(io.BytesIO(data)) as thumb:
+        assert thumb.convert("RGBA").getpixel((5, 5))[3] == 0
+    assert app_main.build_thumbnail(wide_jpeg(), 32)[1] == "image/jpeg"

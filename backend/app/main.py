@@ -93,11 +93,58 @@ def make_thumbnail(data: bytes, size: int, centering: tuple[float, float] = (0.5
     `centering` is the same idea as CSS object-position: where in the picture the square is cut from. Animated images
     become a still of their first frame."""
     with Image.open(io.BytesIO(data)) as opened:
-        image = ImageOps.exif_transpose(opened).convert("RGB")
+        image = ImageOps.exif_transpose(opened)
+        if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
+            # Transparent pixels would turn black in a JPEG and give fuzzy dark edges; put the picture on the card colour instead.
+            image = image.convert("RGBA")
+            background = Image.new("RGBA", image.size, (32, 35, 31, 255))
+            image = Image.alpha_composite(background, image)
+        image = image.convert("RGB")
     image = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS, centering=centering)
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=82, optimize=True)
     return buffer.getvalue()
+
+
+MAX_ANIMATED_FRAMES = 90
+
+
+def build_thumbnail(data: bytes, size: int, centering: tuple[float, float] = (0.5, 0.5), animated: bool = False) -> tuple[bytes, str]:
+    """Small square copy of a card image and its media type.
+
+    Still pictures without transparency become a JPEG. Pictures with transparency become a WebP that keeps it (a JPEG would
+    turn it black and fuzzy). With `animated`, GIFs and animated WebPs stay animated as a small WebP (at most 90 frames, with
+    the frame times kept), so a board can show them moving without decoding the full-size frames over and over."""
+    if animated:
+        try:
+            with Image.open(io.BytesIO(data)) as opened:
+                if getattr(opened, "is_animated", False):
+                    count = opened.n_frames
+                    stride = max(1, -(-count // MAX_ANIMATED_FRAMES))
+                    frames: list[Image.Image] = []
+                    durations: list[int] = []
+                    for index in range(0, count, stride):
+                        opened.seek(index)
+                        frame = ImageOps.fit(opened.convert("RGBA"), (size, size), method=Image.Resampling.BILINEAR, centering=centering)
+                        frames.append(frame)
+                        durations.append(max(20, int(opened.info.get("duration", 100)) * stride))
+                    if len(frames) > 1:
+                        buffer = io.BytesIO()
+                        frames[0].save(buffer, format="WEBP", save_all=True, append_images=frames[1:], duration=durations, loop=0, quality=70, method=3)
+                        return buffer.getvalue(), "image/webp"
+        except (OSError, ValueError, EOFError):
+            pass  # a cut-off or odd animation: fall back to a still of the first frame below
+    with Image.open(io.BytesIO(data)) as opened:
+        image = ImageOps.exif_transpose(opened)
+        transparent = image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info)
+        image = image.convert("RGBA" if transparent else "RGB")
+    image = ImageOps.fit(image, (size, size), method=Image.Resampling.LANCZOS, centering=centering)
+    buffer = io.BytesIO()
+    if transparent:
+        image.save(buffer, format="WEBP", quality=85, method=4)
+        return buffer.getvalue(), "image/webp"
+    image.save(buffer, format="JPEG", quality=82, optimize=True)
+    return buffer.getvalue(), "image/jpeg"
 
 
 def square_crop_box(crop: CropRect, width: int, height: int) -> tuple[int, int, int]:
@@ -373,6 +420,7 @@ def create_app(
         size: int = Query(200, ge=32, le=512),
         fx: float = Query(0.5, ge=0, le=1),
         fy: float = Query(0.5, ge=0, le=1),
+        anim: bool = Query(False),
     ):
         """Small cached copy of a remote card image.
 
@@ -391,33 +439,43 @@ def create_app(
             version = f"|{stat.st_mtime_ns}|{stat.st_size}"  # a re-cropped upload keeps its name but must get a new thumbnail
         elif not url.startswith(("http://", "https://")):
             raise HTTPException(status_code=422, detail="Image URL is not allowed")
-        digest = hashlib.sha256(f"{size}|{fx:.3f}|{fy:.3f}|{url}{version}".encode()).hexdigest()[:40]
-        path = thumbs_root / f"{digest}.jpg"
-        if local_file is not None and not path.exists():
+        # "t2" keeps older cached copies (always JPEG stills) from being served for the new formats
+        digest = hashlib.sha256(f"t2|{size}|{fx:.3f}|{fy:.3f}|{int(anim)}|{url}{version}".encode()).hexdigest()[:40]
+        types = {".jpg": "image/jpeg", ".webp": "image/webp"}
+
+        def cached_copy() -> Path | None:
+            return next((candidate for extension in types if (candidate := thumbs_root / f"{digest}{extension}").exists()), None)
+
+        def store(data: bytes, media_type: str) -> Path:
+            target = thumbs_root / f"{digest}{'.webp' if media_type == 'image/webp' else '.jpg'}"
+            temporary = target.with_suffix(".tmp")
+            temporary.write_bytes(data)
+            temporary.replace(target)
+            return target
+
+        path = cached_copy()
+        if path is None and local_file is not None:
             try:
-                data = await asyncio.to_thread(lambda: make_thumbnail(local_file.read_bytes(), size, (fx, fy)))
-            except (ValueError, OSError):
+                data, media_type = await asyncio.to_thread(lambda: build_thumbnail(local_file.read_bytes(), size, (fx, fy), anim))
+            except (ValueError, OSError, Image.DecompressionBombError):
                 logger.warning("thumb_failed file=%s", local_file.name)
                 raise HTTPException(status_code=502, detail="Could not create a thumbnail")
-            temporary = path.with_suffix(".tmp")
-            temporary.write_bytes(data)
-            temporary.replace(path)
-        if not path.exists():
+            path = store(data, media_type)
+        if path is None:
             async with thumb_slots:
-                if not path.exists():
+                path = cached_copy()
+                if path is None:
                     try:
                         async with httpx.AsyncClient(follow_redirects=True, timeout=30, headers=THUMB_HEADERS) as client:
                             source = await download_image(client, url)
                         if not source:
                             raise ValueError("empty image")
-                        data = await asyncio.to_thread(make_thumbnail, source, size, (fx, fy))
+                        data, media_type = await asyncio.to_thread(build_thumbnail, source, size, (fx, fy), anim)
                     except (httpx.HTTPError, ValueError, OSError, Image.DecompressionBombError) as error:
                         logger.warning("thumb_failed url=%s reason=%s: %s", url[:120], type(error).__name__, str(error)[:120])
                         raise HTTPException(status_code=502, detail="Could not create a thumbnail")
-                    temporary = path.with_suffix(".tmp")
-                    temporary.write_bytes(data)
-                    temporary.replace(path)
-        return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=31536000, immutable"})
+                    path = store(data, media_type)
+        return FileResponse(path, media_type=types[path.suffix], headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     @application.get("/api/v1/images/options", response_model=ImageOptionsResponse)
     async def image_options(request: Request, q: str = Query(..., min_length=1, max_length=MAX_QUERY_LENGTH), limit: int = Query(20, ge=1, le=100)):

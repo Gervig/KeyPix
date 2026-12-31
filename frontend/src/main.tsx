@@ -1248,7 +1248,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       const labels = Array.from({ length: size * size }, (_, position) => (gridIndexes[position] >= 0 ? names[gridIndexes[position]] || "" : ""));
       const cells = Array.from({ length: size * size }, (_, position) => (position === center || !labels[position] ? null : mazeCardScore(position)));
       // Pictures for the tops of the bars: the server's small square copies, which also allow WebGL to read them
-      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; return gridImageSource(source, GRID_THUMB_SIZE, undefined, true).thumb || ""; });
+      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; return gridImageSource(source, GRID_THUMB_SIZE, undefined, true, true).thumb || ""; });
       const originals = labels.map((label) => { const found = images[label]; return found ? assetUrl(found.thumbnail_url || found.image_url) ?? "" : ""; });
       return { cells, labels, tops, originals, range: terrainRange(cells) };
     },
@@ -1388,14 +1388,16 @@ function MazeRun({ onBack }: { onBack: () => void }) {
   }
 
   // Fog of War shows the start and every card the player has already seen next to a selection; those stay revealed.
-  // In the fog the hidden cards have no picture on screen yet, so load them in the background: revealing is then instant.
+  // Load the small card pictures in the background. In the fog the hidden cards have no picture on screen yet, so revealing
+  // would load them on the spot; the 3D bars reuse these very same pictures, so they are ready when "Reveal 3D bars" is pressed.
   useEffect(() => {
-    if (!fog || !board) return;
+    if (!board) return;
     const names = board.grid.flat();
     for (let position = 0; position < size * size; position += 1) {
       const sourceIndex = gridIndexes[position];
       const found = sourceIndex >= 0 && position !== center ? images[names[sourceIndex]] : undefined;
-      if (found) preloadThumb(found.thumbnail_url || found.image_url, true);
+      if (!found) continue;
+      preloadThumb(found.thumbnail_url || found.image_url, true, true);
     }
   }, [fog, board, gridIndexes, images, size, center]);
 
@@ -1681,7 +1683,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {mazeFullscreen && <div className="maze-fs-score maze-attempts-list" aria-label="Attempts and score">{mazeAttemptList}</div>}
         <div
           ref={mazeViewportRef}
-          className={`maze-board ${mazeHeatmapField ? "maze-board-heatmap" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
+          className={`maze-board ${mazeHeatmapField ? "maze-board-heatmap" : ""} ${mazeTerrainData || (mazeHeatmapField && mazeHeatmapOpacity >= 0.99) ? "maze-board-covered" : ""} ${mazeFullscreen ? "maze-board-fullscreen" : ""} ${mazeDragging ? "dragging" : ""} ${pinTool ? "pin-tool" : ""}`}
           onMouseDown={startMazeDrag}
           onMouseMove={moveMazeDrag}
           onMouseUp={stopMazeDrag}
@@ -1735,7 +1737,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             >
               {hidden ? null : position === center
                 ? <span className="maze-start">START</span>
-                : source ? <ThumbImage url={images[name]?.thumbnail_url || images[name]?.image_url} alt="" className="maze-card-image" cors /> : <div className="maze-card-image" />}
+                : source ? <ThumbImage url={images[name]?.thumbnail_url || images[name]?.image_url} alt="" className="maze-card-image" cors animated /> : <div className="maze-card-image" />}
               {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
               {mazeShowPoints && ended && !hidden && position !== center && name && (() => {
                 const tier = mazeCardTier(position);

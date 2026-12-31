@@ -1516,6 +1516,16 @@ function MazeRun({ onBack }: { onBack: () => void }) {
 
   const cells = board ? board.grid.flat() : [];
 
+  /** Same seed, same board: clear the attempts and start over. */
+  function tryAgainMaze() {
+    setEnded(false);
+    setAttempts([]);
+    setAttemptNumber(1);
+    setPath([center]);
+    setRevealed(new Set());
+    setUsedPositions(new Set());
+  }
+
   function newMazeGame() {
     refreshSeed();
     setEnded(false);
@@ -1632,13 +1642,18 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       <div className={`maze-board-shell ${mazeFullscreen ? "maze-fullscreen" : ""}`}>
         <div className="maze-seed-bar">
           <label>SEED<input value={seed} onChange={(event) => setSeed(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))} /></label>
-          <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
-          {!mazeFullscreen && <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>}
+          {!mazeFullscreen && <>
+            <button type="button" onClick={refreshSeed} aria-label="Generate new maze seed">↻</button>
+            <button type="button" onClick={() => setMazeFullscreen(true)} aria-label="Fullscreen maze board">⛶</button>
+          </>}
           {mazeFullscreen && <>
             <button type="button" onClick={() => setMazeZoom((current) => Math.max(.5, current - .25))} aria-label="Zoom out maze">−</button>
             <span className="maze-zoom-label">{Math.round(mazeZoom * 100)}%</span>
             <button type="button" onClick={() => setMazeZoom((current) => Math.min(3, current + .25))} aria-label="Zoom in maze">+</button>
-            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⟳</button>
+            <button type="button" onClick={() => { setMazeZoom(1); setMazePan({ x: 0, y: 0 }); }} aria-label="Reset maze view" title="Reset view">⛶</button>
+            <span className="maze-seed-break" />
+            {ended && <button type="button" onClick={tryAgainMaze} aria-label="Try again, same seed" title="Try again, same seed">↻</button>}
+            <button type="button" className="maze-seed-new" onClick={refreshSeed} aria-label="Generate new maze seed" title="New seed">NEW</button>
           </>}
         </div>
         {mazeFullscreen && <div className="maze-fs-topright">
@@ -1748,14 +1763,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
         {ended && mazeShowPoints && <button type="button" className="maze-submit" onClick={toggleMaze3d}>{mazeShow3d ? "Hide 3D bars" : "Reveal 3D bars"}</button>}
         {mazeViewControls}
         {ended && fog && <button type="button" className="maze-submit" onClick={() => setMazeRevealAll((current) => !current)}>{mazeRevealAll ? "Hide maze" : "Reveal maze"}</button>}
-        {ended && <button type="button" className="maze-submit" onClick={() => {
-          setEnded(false);
-          setAttempts([]);
-          setAttemptNumber(1);
-          setPath([center]);
-          setRevealed(new Set());
-          setUsedPositions(new Set());
-        }}>Try again ↻</button>}
+        {ended && <button type="button" className="maze-submit" onClick={tryAgainMaze}>Try again ↻</button>}
         {ended && <button type="button" className="maze-submit" onClick={newMazeGame}>New game, new seed ↻ <kbd className="key-hint">Space</kbd></button>}
       </aside>
     </div>

@@ -21,16 +21,19 @@ export const GRID_THUMB_SIZE = 384;
  * Where to load a grid picture from. `thumb` is the small square copy (cut around `focus`, like object-position),
  * `original` is the file itself and is the fallback if the copy cannot be made. Animated images become a still in the
  * grid; the card's own window still plays them.
+ *
+ * `cors` asks for a copy that is fetched in CORS mode (it has its own browser cache entry), so the loaded element can also
+ * be used as a WebGL texture. The extra query parameter is ignored by the server.
  */
-export function gridImageSource(url?: string | null, size = GRID_THUMB_SIZE, focus?: { x: number; y: number }): { thumb?: string; original?: string } {
+export function gridImageSource(url?: string | null, size = GRID_THUMB_SIZE, focus?: { x: number; y: number }, cors = false): { thumb?: string; original?: string } {
   if (!url) return {};
   const original = assetUrl(url);
   if (!/^https?:\/\//i.test(url) && !url.startsWith("/uploads/")) return { original };
   const fx = focus ? `&fx=${Math.min(1, Math.max(0, focus.x)).toFixed(3)}&fy=${Math.min(1, Math.max(0, focus.y)).toFixed(3)}` : "";
-  return { thumb: `${API}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=${size}${fx}`, original };
+  return { thumb: `${API}/api/v1/images/thumb?url=${encodeURIComponent(url)}&size=${size}${fx}${cors ? "&cors=1" : ""}`, original };
 }
 
-export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", style, originalStyle, focus, size, draggable }: {
+export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", style, originalStyle, focus, size, draggable, cors }: {
   url?: string | null;
   className: string;
   alt?: string;
@@ -41,15 +44,17 @@ export const ThumbImage = memo(function ThumbImage({ url, className, alt = "", s
   focus?: { x: number; y: number };
   size?: number;
   draggable?: boolean;
+  /** Load the small copy so it can be read by WebGL (3D view) */
+  cors?: boolean;
 }) {
   const fx = focus?.x, fy = focus?.y;
-  const { thumb, original } = useMemo(() => gridImageSource(url, size, fx === undefined || fy === undefined ? undefined : { x: fx, y: fy }), [url, size, fx, fy]);
+  const { thumb, original } = useMemo(() => gridImageSource(url, size, fx === undefined || fy === undefined ? undefined : { x: fx, y: fy }, cors), [url, size, fx, fy, cors]);
   const [useOriginal, setUseOriginal] = useState(false);
   useEffect(() => setUseOriginal(false), [thumb, original]);
   const showThumb = Boolean(thumb) && !useOriginal;
   const source = showThumb ? thumb : original;
   if (!source) return null;
-  return <RemoteImage source={source} alt={alt} className={className} style={showThumb ? style : originalStyle ?? style} draggable={draggable} onError={showThumb ? () => setUseOriginal(true) : undefined} />;
+  return <RemoteImage source={source} alt={alt} className={className} style={showThumb ? style : originalStyle ?? style} draggable={draggable} crossOrigin={showThumb && cors ? "anonymous" : undefined} onError={showThumb ? () => setUseOriginal(true) : undefined} />;
 });
 
 export const RemoteImage = memo(function RemoteImage({
@@ -62,6 +67,7 @@ export const RemoteImage = memo(function RemoteImage({
   onDimensions,
   eager,
   draggable,
+  crossOrigin,
 }: {
   source: string;
   alt: string;
@@ -73,6 +79,7 @@ export const RemoteImage = memo(function RemoteImage({
   /** Load straight away instead of waiting until the image is close to the screen. */
   eager?: boolean;
   draggable?: boolean;
+  crossOrigin?: "anonymous";
 }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [source]);
@@ -88,6 +95,7 @@ export const RemoteImage = memo(function RemoteImage({
     className={className}
     src={source}
     decoding="async"
+    crossOrigin={crossOrigin}
     loading={eager || known ? "eager" : "lazy"}
     alt={alt}
     draggable={draggable}

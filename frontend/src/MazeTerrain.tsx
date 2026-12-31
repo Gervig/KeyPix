@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { getRetainedImage } from "./imageStore";
 import { terrainBarTop, terrainColour, terrainRange } from "./terrainMath";
 
 export type TerrainPath = { positions: number[]; colour: string };
@@ -80,6 +81,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
     const loader = new THREE.TextureLoader();
     loader.setCrossOrigin("anonymous");
     let disposed = false;
+    const retryTimers: number[] = [];
     let frame = 0;
     const draw = () => { frame = 0; renderer.render(scene, camera); };
     const redraw = () => { if (!frame) frame = requestAnimationFrame(draw); };
@@ -100,7 +102,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
       bars.push(bar);
       if (!isStart && images[index]) {
         // The picture is a separate sheet on top of the bar, so fading it shows the points colour underneath.
-        loader.load(images[index], (texture) => {
+        const show = (texture: THREE.Texture) => {
           if (disposed) { texture.dispose(); return; }
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.anisotropy = 4;
@@ -112,7 +114,17 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
           bar.picture = sheet;
           group.add(sheet);
           redraw();
-        }, undefined, () => undefined); // no picture: the top keeps the points colour
+        };
+        // The board's cards already loaded this very picture, so use that element and nothing is downloaded or decoded again.
+        const held = getRetainedImage(images[index]);
+        let attempts = 0;
+        const download = () => loader.load(images[index], show, undefined, () => {
+          // A failed download is tried again a couple of times before the top is left with its points colour.
+          if (!disposed && attempts < 3) { attempts += 1; retryTimers.push(window.setTimeout(download, 800 * attempts)); }
+        });
+        if (held) {
+          try { const texture = new THREE.Texture(held); texture.needsUpdate = true; show(texture); } catch { download(); }
+        } else download();
       }
     }
     const base = new THREE.Mesh(new THREE.BoxGeometry(columns + 0.3, 0.2, rows + 0.3), new THREE.MeshLambertMaterial({ color: "#1d201c" }));
@@ -212,6 +224,7 @@ export function MazeTerrain({ cells, names, images, columns, rows, start, paths,
 
     return () => {
       disposed = true;
+      retryTimers.forEach((timer) => window.clearTimeout(timer));
       setApi(null);
       cancelAnimationFrame(frame);
       cancelAnimationFrame(rising);

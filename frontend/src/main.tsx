@@ -20,7 +20,7 @@ import { useSpaceKey } from "./useSpaceKey";
 import { MazeHeatmap, MazeHeatmapLegend } from "./MazeHeatmap";
 import { terrainRange } from "./terrainMath";
 import { smoothField } from "./heatmapMath";
-import { assetUrl as sharedAssetUrl, gridImageSource, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
+import { assetUrl as sharedAssetUrl, GRID_THUMB_SIZE, gridImageSource, RemoteImage as SharedRemoteImage, ThumbImage, type ImageResult } from "./imageShared";
 
 export type { ImageResult } from "./imageShared";
 export const assetUrl = sharedAssetUrl;
@@ -1248,7 +1248,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
       const labels = Array.from({ length: size * size }, (_, position) => (gridIndexes[position] >= 0 ? names[gridIndexes[position]] || "" : ""));
       const cells = Array.from({ length: size * size }, (_, position) => (position === center || !labels[position] ? null : mazeCardScore(position)));
       // Pictures for the tops of the bars: the server's small square copies, which also allow WebGL to read them
-      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; const { thumb, original } = gridImageSource(source, 256); return thumb || original || ""; });
+      const tops = labels.map((label) => { const found = images[label]; const source = found?.thumbnail_url || found?.image_url; return gridImageSource(source, GRID_THUMB_SIZE, undefined, true).thumb || ""; });
       return { cells, labels, tops, range: terrainRange(cells) };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1708,7 +1708,7 @@ function MazeRun({ onBack }: { onBack: () => void }) {
             >
               {hidden ? null : position === center
                 ? <span className="maze-start">START</span>
-                : source ? <RemoteImage source={source} alt="" className="maze-card-image" /> : <div className="maze-card-image" />}
+                : source ? <ThumbImage url={images[name]?.thumbnail_url || images[name]?.image_url} alt="" className="maze-card-image" cors /> : <div className="maze-card-image" />}
               {!hidden && position !== center && name && <span className="maze-card-name">{name}</span>}
               {mazeShowPoints && ended && !hidden && position !== center && name && (() => {
                 const tier = mazeCardTier(position);

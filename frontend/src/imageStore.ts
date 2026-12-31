@@ -26,6 +26,12 @@ export function retainImage(url: string, image: HTMLImageElement): void {
   }
 }
 
+/** The loaded element for a URL, if it is still held on to and fully decoded. */
+export function getRetainedImage(url: string): HTMLImageElement | undefined {
+  const image = retained.get(url);
+  return image && image.complete && image.naturalWidth > 0 ? image : undefined;
+}
+
 /** Mark a URL as used again without touching its element (keeps it away from the front of the queue). */
 export function touchImage(url: string): void {
   const image = retained.get(url);
